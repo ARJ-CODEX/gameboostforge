@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GameBoostForge</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <button id="hamburger" class="icon-btn" aria-label="Open navigation menu" aria-expanded="false" aria-controls="drawer">☰</button>
+  <button id="backBtn" class="btn ghost small" aria-label="Go back to the previous view" disabled>← Back</button>
+  <img src="icon-192.png" alt="" class="logo">
+  <div class="titles"><h1>GameBoostForge</h1><p id="subtitle">Game readiness and reversible boost sessions by A.R.J</p></div>
+  <div class="top-actions">
+    <span id="sessionBadge" class="pill boost-off" role="status">No boost session</span>
+    <button id="pauseBtn" class="btn ghost" aria-pressed="false">Pause</button>
+    <span id="liveDot" class="live" role="status" aria-label="Live sampling"></span>
+  </div>
+</header>
+
+<nav id="drawer" class="drawer" aria-label="Main navigation" hidden>
+  <div class="drawer-head"><span>GameBoostForge</span>
+    <button id="drawerClose" class="icon-btn" aria-label="Close navigation menu">✕</button></div>
+  <button class="nav-item" data-view="overview">Readiness</button>
+  <button class="nav-item" data-view="processes">Heavy Processes</button>
+  <button class="nav-item" data-view="library">Game Library</button>
+  <button class="nav-item" data-view="boost">Boost Session</button>
+  <button class="nav-item" data-view="audit">Audit &amp; Report</button>
+  <button class="nav-item" data-view="guide">Guide</button>
+  <button class="nav-item" data-view="settings">Settings</button>
+  <button class="nav-item" data-view="pro">Pro &amp; Sponsor</button>
+  <p class="drawer-foot">FORGE · A.R.J<br>Offline. No frame-rate claims.<br>Every change is previewed and reversible.</p>
+</nav>
+<div id="scrim" class="scrim" hidden></div>
+
+<main id="main" tabindex="-1">
+  <section id="view-overview" class="view">
+    <div class="panel score-panel">
+      <div class="score-ring" id="scoreRing" role="img" aria-label="Readiness score">
+        <div class="score-num" id="scoreNum">–</div>
+        <div class="score-of">/ 100</div>
+      </div>
+      <div class="score-side">
+        <h2 id="scoreGrade">Measuring readiness…</h2>
+        <p class="muted" id="scoreDisclaimer"></p>
+        <div id="scoreComponents"></div>
+      </div>
+    </div>
+    <div class="cards" id="statCards"></div>
+    <div class="grid2">
+      <div class="panel"><h2>Graphics</h2><div id="gpuBody"><p class="muted">Loading…</p></div></div>
+      <div class="panel"><h2>Power &amp; tools</h2><div id="powerBody"><p class="muted">Loading…</p></div>
+        <button class="btn primary" data-goto="boost">Plan a boost session</button></div>
+    </div>
+    <p class="muted small" id="sysLine"></p>
+  </section>
+
+  <section id="view-processes" class="view" hidden>
+    <div class="panel">
+      <div class="panel-head"><h2>Running processes</h2><span class="muted" id="procCount"></span></div>
+      <p class="muted small">Sorted by CPU use, then memory. Tick your own programs to add them to the
+        boost close list. System, desktop, other users', and GameBoostForge processes are protected
+        and can never be selected. Closing sends SIGTERM only — never a force-kill — and only after
+        the exact plan preview in Boost Session.</p>
+      <div class="row-gap wrap">
+        <input id="procSearch" type="search" placeholder="Search process name or PID" aria-label="Search processes">
+        <label class="check"><input type="checkbox" id="heavyOnlyToggle"> Heavy only</label>
+        <button class="btn ghost small" id="clearCloseList">Clear close list</button>
+        <span class="muted" id="closeListCount" role="status"></span>
+      </div>
+      <div class="table-wrap"><table id="procTable">
+        <thead><tr><th>Close</th><th>Process</th><th>PID</th><th>CPU</th><th>Memory</th><th>State</th><th>Status</th></tr></thead>
+        <tbody id="procBody"></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section id="view-library" class="view" hidden>
+    <div class="panel">
+      <div class="panel-head"><h2>Game library folders</h2>
+        <button class="btn primary" id="libraryBtn">Choose folder &amp; scan</button></div>
+      <p class="muted small">Pick any folder you use for games. The scan is read-only: it counts files,
+        folders, executables, and total size per top-level folder. Symbolic links are counted but
+        never followed, and nothing is modified, moved, or deleted.</p>
+      <div id="libraryBody"><p class="muted">No folder scanned yet.</p></div>
+    </div>
+  </section>
+
+  <section id="view-boost" class="view" hidden>
+    <div class="panel" id="sessionPanel" hidden>
+      <div class="panel-head"><h2>Boost session</h2><span class="pill boost-on" id="sessionState">Active</span></div>
+      <div class="session-timer" id="sessionTimer" role="timer" aria-label="Session elapsed time">0:00</div>
+      <div id="sessionBody"></div>
+      <div class="row-gap wrap">
+        <button class="btn danger" id="endSessionBtn">End session &amp; restore previous values</button>
+        <button class="btn ghost" id="cancelOperationBtn" hidden>Cancel running command</button>
+      </div>
+      <p class="muted small">Ending restores the previous CPU governor and power profile exactly.
+        Programs you closed are not restarted.</p>
+    </div>
+
+    <div class="panel" id="planPanel">
+      <h2>Plan a boost session</h2>
+      <p class="muted small">Choose actions, then preview the exact plan. Nothing changes until you
+        confirm the preview. If a selected action is unavailable or its previous value cannot be
+        read for later restore, the plan is refused (fail-closed) instead of guessing.</p>
+      <label class="check block"><input type="checkbox" id="optGovernor">
+        <span><strong>CPU governor → performance</strong><br>
+        <span class="muted small" id="governorHint">Checking availability…</span></span></label>
+      <label class="check block"><input type="checkbox" id="optProfile">
+        <span><strong>Power profile → performance</strong><br>
+        <span class="muted small" id="profileHint">Checking availability…</span></span></label>
+      <label class="check block"><input type="checkbox" id="optClose">
+        <span><strong>Close selected programs</strong><br>
+        <span class="muted small" id="closeHint">Select programs in Heavy Processes first.</span></span></label>
+      <div class="row-gap wrap">
+        <label for="autoRestore">Auto-restore after</label>
+        <select id="autoRestore" aria-label="Auto-restore after">
+          <option value="0" selected>Manual end only</option>
+          <option value="15">15 minutes</option>
+          <option value="30">30 minutes</option>
+          <option value="60">60 minutes</option>
+          <option value="120">120 minutes</option>
+        </select>
+        <button class="btn primary" id="previewBtn">Preview exact plan</button>
+      </div>
+      <div id="planResult" class="tool-result" role="status"></div>
+    </div>
+
+    <div class="panel" id="lastSessionPanel" hidden>
+      <h2>Last session: before / after</h2>
+      <div id="lastSessionBody"></div>
+    </div>
+  </section>
+
+  <section id="view-audit" class="view" hidden>
+    <div class="panel">
+      <div class="panel-head"><h2>Audit log</h2>
+        <div class="row-gap">
+          <button class="btn ghost small" id="exportText">Export report (text)</button>
+          <button class="btn ghost small" id="exportJson">Export report (JSON)</button>
+          <button class="btn ghost small" id="refreshAudit">Refresh</button>
+        </div></div>
+      <p class="muted small">Every plan, change, restore, refusal, and cancellation is recorded here
+        and stored only on this device. Reports are generated locally; nothing is sent anywhere.</p>
+      <div id="auditBody"><p class="muted">Loading…</p></div>
+    </div>
+  </section>
+
+  <section id="view-guide" class="view" hidden>
+    <div class="panel"><h2>Guide</h2><div id="guideBody"></div></div>
+  </section>
+
+  <section id="view-settings" class="view" hidden>
+    <div class="panel"><h2>Settings</h2>
+      <label class="check block"><input type="checkbox" id="optMotion"> Reduce motion</label>
+      <label class="check block"><input type="checkbox" id="optHeavyOnly"> Show heavy processes only by default</label>
+      <div class="row-gap wrap">
+        <label for="interval">Refresh interval</label>
+        <select id="interval" aria-label="Refresh interval">
+          <option value="2000">2s</option><option value="3000" selected>3s</option>
+          <option value="5000">5s</option><option value="10000">10s</option>
+        </select>
+      </div>
+      <p class="muted small">Settings and the audit log are stored only on this device.
+        GameBoostForge works fully offline and sends no data over the network.</p>
+      <button class="btn primary" id="saveSettings">Save settings</button>
+      <span id="settingsMsg" role="status"></span></div>
+  </section>
+
+  <section id="view-pro" class="view" hidden>
+    <div class="panel"><h2>Pro &amp; Sponsor</h2>
+      <p>GameBoostForge is fully usable in this release, including readiness scoring, library
+        scanning, and reversible boost sessions. A Pro tier and sponsorship path are planned
+        architecture only: there is no checkout, no wallet address, and nothing to pay here yet.</p>
+      <p class="muted">When A.R.J publishes official Pro or sponsor details, they will appear in an
+        update and in the project repository. Do not send payment to any address claiming to
+        represent GameBoostForge unless it is published there.</p>
+      <button class="btn ghost" id="githubBtn">Open A.R.J on GitHub</button></div>
+  </section>
+</main>
+
+<div id="planModal" class="modal-wrap" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="planModalTitle">
+    <h2 id="planModalTitle">Confirm exact boost plan</h2>
+    <p class="muted small">These are the exact actions that will run, in order. Reversible steps run
+      first; closing programs runs last. Review every line before confirming.</p>
+    <div id="planSteps"></div>
+    <h3>Restore when the session ends</h3>
+    <div id="planRestoreSteps"></div>
+    <div id="planWarnings"></div>
+    <label class="check block"><input type="checkbox" id="planConfirmCheck">
+      <span>I understand these exact actions, including that closed programs may lose unsaved work
+        and will not be restarted.</span></label>
+    <div class="row-gap wrap end">
+      <button class="btn ghost" id="planCancelBtn">Cancel — change nothing</button>
+      <button class="btn danger" id="planConfirmBtn" disabled>Confirm &amp; start session</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="guide.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

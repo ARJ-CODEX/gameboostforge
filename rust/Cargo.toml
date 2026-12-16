@@ -1,0 +1,9 @@
+[package]
+name = "gameboostforge-procstat"
+version = "1.0.0"
+edition = "2021"
+description = "GameBoostForge Rust assessment helper by A.R.J"
+license-file = "../LICENSE"
+
+[profile.release]
+opt-level = 3
