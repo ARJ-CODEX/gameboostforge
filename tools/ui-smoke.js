@@ -19,7 +19,7 @@ function check(name, cond, detail = '') {
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
-    width: 1180, height: 840, show: true,
+    width: 1180, height: 840, minWidth: 320, show: true,
     webPreferences: {
       preload: path.join(__dirname, 'ui-stub-preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true,
@@ -36,6 +36,12 @@ app.whenReady().then(async () => {
   check('no script injection from hostile hostname/cpu/gpu',
     await js(`!document.querySelector('main script') &&
       document.body.innerText.includes('<script>alert(1)</script>')`));
+  check('before-you-play advice renders', await js(
+    `document.body.innerText.includes('Before you play') &&
+     document.body.innerText.includes('Running on battery')`));
+  check('recovery banner renders with restore choice', await js(
+    `!document.getElementById('recoveryBanner').hidden &&
+     document.body.innerText.includes('Interrupted boost session found')`));
   check('no frame-rate claim anywhere',
     await js(`!/\\bFPS\\b|% faster|boost your fps/i.test(document.body.innerText)`));
 
@@ -123,6 +129,52 @@ app.whenReady().then(async () => {
     await js(`document.querySelector('#planConfirmBtn').disabled === false`));
   await js(`document.querySelector('#planConfirmBtn').click()`);
   await sleep(600);
+  check('boost ignition animation and charge bar present',
+    await js(`document.querySelector('#sessionPanel').classList.contains('boost-igniting') &&
+      !!document.querySelector('.boost-charge i') &&
+      !!document.querySelector('#sparkCanvas')`));
+  for (const w of [1144, 664, 384, 324]) {
+    await js(`(() => { const p = document.querySelector('#sessionPanel');
+      p.style.width = '${w}px'; p.style.maxWidth = '100%';
+      document.documentElement.style.fontSize = ${w} === 384 ? '22px' : ''; })()`);
+    await sleep(160);
+    const box = await js(`(() => {
+      const t = document.querySelector('#sessionTimer').getBoundingClientRect();
+      const p = document.querySelector('#sessionPanel').getBoundingClientRect();
+      return { tl: t.left, tr: t.right, pl: p.left, pr: p.right,
+        vw: document.documentElement.clientWidth,
+        tabular: getComputedStyle(document.querySelector('#sessionTimer'))
+          .fontVariantNumeric.includes('tabular-nums') };
+    })()`);
+    check(`session timer fully inside card/viewport @${w + 36}px${w === 384 ? ' large font' : ''}`,
+      box.tl >= box.pl - 1 && box.tr <= box.pr + 1 &&
+      box.tl >= -1 && box.tr <= box.vw + 1 && box.tabular,
+      JSON.stringify(box));
+  }
+  await js(`document.querySelector('#sessionPanel').style.width = '';
+    document.documentElement.style.fontSize = ''`);
+  win.setSize(1180, 840); await sleep(1500); // particles finished: label unobscured
+  await js(`if (document.querySelector('#pauseBtn').textContent === 'Pause') document.querySelector('#pauseBtn').click()`);
+  await sleep(700);
+  await js(`(() => { const el = document.getElementById('subtitle');
+      if (!document.getElementById('subtitleClean')) {
+        const c = el.cloneNode(); c.id = 'subtitleClean';
+        c.textContent = 'game-pc · readiness and reversible boost';
+        el.after(c); el.style.display = 'none';
+      } })();
+    document.querySelectorAll('.card .sub').forEach(e => {
+      e.textContent = e.textContent.replace(/<script>alert\\(1\\)<\\/script> · /, '');
+    });`);
+  check('clean screenshot subtitle', await js(
+    `document.getElementById('subtitleClean')?.textContent.startsWith('game-pc') &&
+     getComputedStyle(document.getElementById('subtitle')).display === 'none'`));
+  await sleep(600);
+  fs.mkdirSync(path.join(__dirname, '..', 'docs'), { recursive: true });
+  const boostImg = await win.capturePage();
+  const boostShot = path.join(__dirname, '..', 'docs', 'screenshot-boost.png');
+  fs.writeFileSync(boostShot, boostImg.toPNG());
+  console.log(`screenshot: ${boostShot}`);
+  await js(`if (document.querySelector('#pauseBtn').textContent === 'Resume') document.querySelector('#pauseBtn').click()`);
   check('session starts, timer and badge show',
     await js(`!document.querySelector('#sessionPanel').hidden &&
       document.querySelector('#sessionBadge').innerText.includes('active') &&
@@ -198,12 +250,113 @@ app.whenReady().then(async () => {
      document.querySelector('#settingsMsg').textContent.includes('saved')`));
 
   win.setSize(1180, 840);
-  await js(`document.querySelector('[data-view="overview"]').click()`);
+  await js(`document.body.classList.remove('reduced-motion');
+    document.querySelector('[data-view="overview"]').click()`);
   await sleep(1400);
+  check('score gauge and live meters rendered',
+    await js(`!!document.querySelector('#scoreProgress') &&
+      document.querySelectorAll('.live-meter i').length >= 3 &&
+      document.querySelectorAll('.advice-row').length >= 1 &&
+      [...document.querySelectorAll('.bar>i')].some(e =>
+        e.getBoundingClientRect().width > 20 &&
+        getComputedStyle(e).transform !== 'matrix(0, 0, 0, 1, 0, 0)')`));
+  await js(`if (document.querySelector('#pauseBtn').textContent === 'Pause') document.querySelector('#pauseBtn').click()`);
+  await sleep(700);
+  await js(`(() => { const el = document.getElementById('subtitle');
+      if (!document.getElementById('subtitleClean')) {
+        const c = el.cloneNode(); c.id = 'subtitleClean';
+        c.textContent = 'game-pc · readiness and reversible boost';
+        el.after(c); el.style.display = 'none';
+      } })();
+    document.querySelectorAll('.card .sub').forEach(e => {
+      e.textContent = e.textContent.replace(/<script>alert\\(1\\)<\\/script> · /, '');
+    });`);
   const img = await win.capturePage();
-  const shot = path.join(__dirname, '..', 'ui-smoke-overview.png');
+  const shot = path.join(__dirname, '..', 'docs', 'screenshot-dashboard.png');
   fs.writeFileSync(shot, img.toPNG());
   console.log(`screenshot: ${shot}`);
+
+  // Overflow audit (2026-12-17): hostile long labels/numbers/paths/env
+  // values in every view at 800x600/1024x768/1280x800, default + 22px
+  // root font. Asserts document overflow <=1px, no element bbox beyond
+  // the viewport, leaf text fits its container (ellipsis/scroll
+  // wrappers allowed), and big numbers/timers stay inside their card.
+  {
+    const views = await js(`[...new Set([...document.querySelectorAll('[data-view]')].map(e => e.dataset.view))]`);
+    const inject = `(() => { const LONG = 'UNBREAKABLE_' + 'X'.repeat(90);
+      const PATH = '/home/user/' + 'verylongdirectoryname/'.repeat(6) + 'file-with-an-extremely-long-name.conf';
+      document.querySelectorAll('body *').forEach(el => {
+        if (el.children.length || ['SCRIPT','STYLE','OPTION','INPUT','TEXTAREA','SELECT','SVG','PATH','CANVAS','IMG','BR'].includes(el.tagName)) return;
+        const t = (el.textContent || '').trim(); if (!t || el.dataset.hostile) return; el.dataset.hostile = 1;
+        if (/^[\\d.,:%+\\-\\s\\/]+$/.test(t) && /\\d/.test(t)) el.textContent = '123,456,789,012,345';
+        else if (el.closest('code,pre') || /[\\/=]/.test(t)) el.textContent = t + ' ' + PATH + '=' + LONG;
+        else el.textContent = t + ' ' + LONG; });
+      document.querySelectorAll('input,textarea').forEach(i => {
+        if (i.type !== 'checkbox' && i.type !== 'radio' && !i.dataset.hostile) {
+          i.dataset.hostile = 1; i.value = '/home/user/' + 'verylongdirectoryname/'.repeat(5) + 'x.conf'; } });
+      return true; })()`;
+    const audit = `(() => { const vw = document.documentElement.clientWidth; const out = [];
+      const docOv = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - vw;
+      if (docOv > 1) out.push('doc-overflow ' + docOv + 'px');
+      const scrollAnc = el => { let p = el.parentElement;
+        while (p && p !== document.body) { if (['auto','scroll'].includes(getComputedStyle(p).overflowX)) return true; p = p.parentElement; } return false; };
+      const clipAnc = el => { let p = el.parentElement;
+        while (p && p !== document.body) { if (['hidden','clip'].includes(getComputedStyle(p).overflowX)) return true; p = p.parentElement; } return false; };
+      const vis = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !el.closest('[hidden]'); };
+      document.querySelectorAll('body *').forEach(el => {
+        if (!vis(el) || el.classList.contains('sr') || el.id === 'sparkCanvas') return;
+        const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+        const name = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') +
+          (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\\s+/).join('.') : '');
+        if ((r.right > vw + 1 || r.left < -1) && !scrollAnc(el) && s.position !== 'fixed' &&
+            ((el.textContent || '').trim() || !clipAnc(el)))
+          out.push('bbox ' + name + ' ' + Math.round(r.left) + '-' + Math.round(r.right) + ' vw ' + vw);
+        if (!el.children.length && (el.textContent || '').trim() && !['SCRIPT','STYLE'].includes(el.tagName)) {
+          const ell = s.textOverflow === 'ellipsis' && ['hidden','clip'].includes(s.overflowX);
+          if (!ell && !scrollAnc(el) && s.display !== 'inline' && el.scrollWidth > el.clientWidth + 1)
+            out.push('text-fit ' + name + ' ' + el.scrollWidth + '>' + el.clientWidth);
+          if (s.overflowY === 'hidden' && !ell && el.scrollHeight > el.clientHeight + 2 && el.clientHeight > 4)
+            out.push('vclip ' + name + ' ' + el.scrollHeight + '>' + el.clientHeight);
+          const box = el.closest('.card,.panel,.list-row,.shortcut-row,.step-row,.audit-row,.alert-row,.proc-card,.stat,.sysctl-card,.env-row,.var-row,li');
+          if (box && box !== el && !scrollAnc(el)) { const c = box.getBoundingClientRect();
+            if (r.right > c.right + 1 || r.left < c.left - 1) out.push('leaf-in-box ' + name); }
+        } });
+      document.querySelectorAll('.card .value,.stat-num,.score-num,.session-timer,#sessionTimer').forEach(el => {
+        if (!vis(el)) return;
+        const card = el.closest('.card,.panel,.stat,.score-ring,section,article') || el.parentElement;
+        if (!card) return; const r = el.getBoundingClientRect(), c = card.getBoundingClientRect();
+        if (r.left < c.left - 1 || r.right > c.right + 1) out.push('bignum-in-card ' + (el.className || el.id));
+        if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'hidden')
+          out.push('bignum-scroll ' + (el.className || el.id)); });
+      return out; })()`;
+    for (const font of [0, 22]) for (const [w, h] of [[800, 600], [1024, 768], [1280, 800]]) {
+      win.setSize(w, h); await sleep(700);
+      await js(font ? `document.documentElement.style.fontSize = '22px'`
+                    : `document.documentElement.style.fontSize = ''`);
+      const bad = [];
+      for (const v of views) {
+        await js(`document.querySelector('[data-view="${v}"]')?.click()`); await sleep(70);
+        await js(inject); await sleep(30);
+        await js(`(() => { const sp = document.querySelector('#sessionPanel');
+          if (sp && '${v}' === 'boost') { sp.hidden = false;
+            const t = document.querySelector('#sessionTimer'); if (t) t.textContent = '127:59:59'; } })()`);
+        const fails = await js(audit);
+        if (fails.length) bad.push(v + ': ' + fails.slice(0, 3).join('; '));
+      }
+      check(`overflow audit hostile @${w}x${h} font${font || 'def'}`, bad.length === 0, bad.join(' | '));
+    }
+    // Hostile modal pass at 800x600 / 22px.
+    win.setSize(800, 600); await sleep(700);
+    await js(`document.documentElement.style.fontSize = '22px'`);
+    await js(`document.querySelectorAll('.modal-wrap,.modal,[id*="modal" i]').forEach(m => {
+      let p = m; while (p && p !== document.body) { if (p.hidden) p.hidden = false; p = p.parentElement; } })`);
+    await js(inject); await sleep(80);
+    const modalFails = await js(audit);
+    check('overflow audit hostile modal @800x600 font22', modalFails.length === 0,
+      modalFails.slice(0, 4).join('; '));
+    await js(`document.documentElement.style.fontSize = ''`);
+  }
 
   console.log(failures ? `\nUI smoke: ${failures}/${checks} FAILURES`
     : `\nUI smoke: all ${checks} checks passed`);

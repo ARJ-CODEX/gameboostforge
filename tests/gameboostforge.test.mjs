@@ -266,8 +266,9 @@ test('mock engine: auto-restore timer ends the session', async () => {
   advance(15 * 60_000);
   await fireTimers();
   // endSession is async inside the timer callback; let it settle.
-  await new Promise(r => setImmediate(r));
-  await new Promise(r => setImmediate(r));
+  for (let i = 0; i < 200 && engine.sessionStatus().state !== 'completed'; i++) {
+    await new Promise(r => setImmediate(r));
+  }
   assert.equal(state.profile, 'balanced');
   assert.equal(engine.sessionStatus().state, 'completed');
 });
@@ -277,9 +278,11 @@ test('mock engine: cancel in-flight command', async () => {
   const plan = await engine.planBoost({ governor: true });
   state.hangNext = 'frequency-set -g performance';
   const starting = engine.startSession(plan.planId);
-  await new Promise(r => setImmediate(r));
-  await new Promise(r => setImmediate(r));
-  const cancel = engine.cancelOperation();
+  let cancel = { ok: false };
+  for (let i = 0; i < 200 && !cancel.ok; i++) {
+    await new Promise(r => setImmediate(r));
+    cancel = engine.cancelOperation();
+  }
   assert.equal(cancel.ok, true);
   const started = await starting;
   assert.equal(started.ok, false);

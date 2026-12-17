@@ -43,3 +43,16 @@ No external text or code was copied.
 - Graphics "discrete-class" is a naming/class hint from lspci, labelled as detection, not a
   performance measurement.
 - CPU percent needs two samples; the first sample honestly shows "measuring…".
+
+## v1.1.0 additions
+
+- Per-policy cpufreq sysfs: every `cpu*/cpufreq/scaling_governor` is read so mixed
+  governors are detected instead of assuming cpu0 speaks for the machine.
+- `/sys/class/power_supply` (type/status/capacity/online) and
+  `/sys/class/thermal/thermal_zone*/temp` for battery and heat advice; `statfs` on the home
+  filesystem for free-space advice. All read-only and best-effort: absence is reported as
+  unknown, never guessed.
+- Steam-style `appmanifest_<appid>.acf` KeyValues parsing for installed-game names and
+  reported size on disk; bounded, field-whitelisted, hostile content yields no game entry.
+- Known library layouts under the home directory (Steam native/Flatpak/Snap, Heroic,
+  Lutris, Games) are existence-checked with `lstat`; symbolic links are not offered.

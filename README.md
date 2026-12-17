@@ -2,7 +2,7 @@
 
 FORGE brand. Owner and author: A.R.J. Official GitHub: https://github.com/ARJ-CODEX — repository: https://github.com/ARJ-CODEX/gameboostforge
 
-Owner: A.R.J · Brand: FORGE · Version: 1.0.0 · Platform: Linux (Ubuntu-style desktops)
+Owner: A.R.J · Brand: FORGE · Version: 1.1.1 · Platform: Linux (Ubuntu-style desktops)
 
 GameBoostForge measures how ready your computer is for a gaming session and can apply a
 temporary, reversible boost session — with an exact preview before anything changes and
@@ -27,9 +27,13 @@ automatic restore of previous values when the session ends. It works fully offli
 - **Heavy processes** sorted by CPU then memory, with a protected close list: only your own
   programs can be selected; system/desktop processes, other users' processes, ancestors of
   GameBoostForge, and GameBoostForge itself can never be selected.
-- **Game library scan**: choose any folder for a read-only count of size, files, folders,
-  executables, largest top-level folders, and file types. Symbolic links are counted, never
-  followed. Nothing is modified.
+- **Before you play checklist**: swap-in-use, on-battery, hot thermal zone, low free disk
+  space, heavy programs, and below-performance power settings — advice only, nothing changed.
+- **Game library scan**: known library folders (Steam native/Flatpak/Snap, Heroic, Lutris,
+  Games) are detected automatically; any folder can be scanned read-only for size, files,
+  folders, executables, largest top-level folders, and file types. Steam-style
+  `appmanifest_*.acf` files are listed as installed games with reported size on disk.
+  Symbolic links are counted, never followed. Nothing is modified.
 - **Boost sessions** with exact preview and confirm:
   - CPU governor to `performance` via `pkexec` + `cpupower` (system administrator prompt;
     GameBoostForge never sees your password), restored afterwards.
@@ -38,8 +42,15 @@ automatic restore of previous values when the session ends. It works fully offli
     PID-reuse re-verification immediately before signalling.
   - Session timer, optional auto-restore (15/30/60/120 minutes), before/after resource
     snapshot, and restore attempt if you quit mid-session.
+  - Every change is read back and verified; a crash-recovery journal of previous values is
+    written before the first change, so an interrupted session can be restored on next start.
+  - Mixed per-CPU governors are refused with an explanation instead of being flattened;
+    programs running from a game library are labelled "likely a game" before closing.
 - **Audit log** of every plan, refusal, change, restore, and cancellation, stored only on
   this device, plus local text/JSON report export.
+- Gaming motion: readiness gauge sweep, eased live CPU/memory/load bars, staggered
+  checklist, boost charge-up with capped sparks, glowing actions, and view transitions
+  (transform/opacity only; pauses when hidden; fully disabled by Reduce motion).
 - Hamburger navigation with Back, reduced-motion support, large readable type, and a
   complete in-app guide (also in `GUIDE.md`).
 - **Pro & Sponsor**: planned architecture only in this release — no checkout, no wallet
@@ -62,8 +73,8 @@ automatic restore of previous values when the session ends. It works fully offli
 
 Release assets (unsigned — verify `SHA256SUMS` first):
 
-- `GameBoostForge-1.0.0-linux-x86_64.AppImage` — make executable and run.
-- `GameBoostForge-1.0.0-linux-amd64.deb` — install with your package manager.
+- `GameBoostForge-1.1.1-linux-x86_64.AppImage` — make executable and run.
+- `GameBoostForge-1.1.1-linux-amd64.deb` — install with your package manager.
 
 Optional system tools are detected when present and never installed for you: `lspci`
 (graphics names), `glxinfo` / `vulkaninfo` (presence reporting), `cpupower` + `pkexec`
@@ -86,3 +97,18 @@ power profile, or process.
 ## License
 
 Proprietary A.R.J license — see `LICENSE`. Copyright (c) A.R.J. All rights reserved.
+
+## Download
+
+GameBoostForge 1.1.1 for Linux x86-64 (AppImage and `.deb`, unsigned) is published by
+A.R.J at https://github.com/ARJ-CODEX/gameboostforge/releases — download the
+`GameBoostForge-1.1.1-linux-x86_64.AppImage` or `GameBoostForge-1.1.1-linux-amd64.deb` asset
+and verify it against the release `SHA256SUMS` file before running.
+
+## Closing the app
+
+Closing the GameBoostForge window always asks first: choose **Stay** to keep using
+the app, or **Exit** to close it. Stay is the safe default. If unsaved data
+or a running operation could be affected, the dialog says exactly what will
+happen before you decide, and cleanup runs only after you confirm Exit, so
+no helper processes or timers are left behind.

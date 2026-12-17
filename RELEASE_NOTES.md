@@ -1,3 +1,44 @@
+# GameBoostForge 1.1.1 — Release Notes
+
+Release date: December 17, 2026
+Owner and author: A.R.J
+
+Gaming-motion and hardening release:
+
+- Animated readiness gauge sweep, eased live CPU/memory/load bars, staggered
+  Before you play checklist, boost energy charge-up with capped spark burst,
+  glowing primary actions, and view transitions. Transform/opacity only,
+  pauses when hidden, fully disabled by Reduce motion.
+- Pending crash-recovery records are never overwritten by a new session.
+- Command runner cannot hang on grandchildren holding pipes and kills the
+  whole process group on timeout, cancel, and quit.
+- Auto-restore retries with a visible error; governor read-back checks every
+  CPU policy; library path guard resolves `..` and real paths.
+
+Assets: `GameBoostForge-1.1.1-linux-x86_64.AppImage`, `GameBoostForge-1.1.1-linux-amd64.deb`, and `SHA256SUMS`. Builds are **unsigned**; verify the checksums before running. Existing settings and user data are preserved. Real governor/pkexec hardware flow remains unverified on a physical desktop; the lifecycle is covered by mock tests, simulation, and real-spawn process-group tests.
+
+---
+
+# GameBoostForge 1.1.0 — Release Notes
+
+Release date: December 17, 2026
+Owner and author: A.R.J
+
+Improvement release, including the back/close law (closing asks Stay/Exit first, Stay is the
+default; exiting during a boost session restores previous values first):
+
+- Crash-recovery journal with restore offer after an interrupted session.
+- Read-back verification of every governor/profile change and restore.
+- Before you play checklist (swap, battery, heat, disk space, heavy programs, power).
+- Automatic game-library detection and installed-games list from library manifests.
+- Mixed per-CPU governor detection with honest refusal; likely-game labelling in the close list.
+- Gaming motion: readiness gauge sweep, eased live bars, staggered checklist, boost
+  charge-up with capped sparks, glowing actions, and view transitions; reduced-motion safe.
+
+Assets: `GameBoostForge-1.1.0-linux-x86_64.AppImage`, `GameBoostForge-1.1.0-linux-amd64.deb`, and `SHA256SUMS`. Builds are **unsigned**; verify the checksums before running. Existing settings and user data are preserved. Real governor/pkexec hardware flow remains unverified on a physical desktop; the lifecycle is covered by mock tests and simulation.
+
+---
+
 # GameBoostForge 1.0.0 — Release Notes
 
 Owner: A.R.J · Brand: FORGE · Platform: Linux x86_64 (Ubuntu-style desktops)

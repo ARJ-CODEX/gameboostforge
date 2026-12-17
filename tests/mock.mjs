@@ -33,6 +33,11 @@ export function makeMock(overrides = {}) {
     processes: new Map(),
     library: new Map(), // dir -> entries; files: path -> {size, mode}
     files: new Map(),
+    contents: new Map(), // path -> text for readFile (manifests, cmdline, sysfs)
+    journalData: null,
+    ignoreGovernorSet: false,
+    governorsByCpu: null, // {cpu0:'performance', cpu1:'powersave'}
+    ignoreProfileSet: false,
     ...overrides.state,
   };
   const addProc = p => state.processes.set(p.pid, { uid: 1000, ...p });
@@ -59,14 +64,24 @@ export function makeMock(overrides = {}) {
     '/usr/share/vulkan/icd.d': null,
   }));
   const readFile = async p => {
-    if (p === '/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor') {
+    if (state.contents.has(p)) return state.contents.get(p);
+    const cpuGov = p.match(/^\/sys\/devices\/system\/cpu\/(cpu\d+)\/cpufreq\/scaling_governor$/);
+    if (cpuGov) {
+      if (state.governorsByCpu) {
+        const g = state.governorsByCpu[cpuGov[1]];
+        return g == null ? null : g + '\n';
+      }
       return state.governor == null ? null : state.governor + '\n';
     }
     if (p === '/sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors') {
       return state.availableGovernors == null ? null : state.availableGovernors + '\n';
     }
     if (p === '/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq') return '3600000\n';
-    const m = p.match(/^\/proc\/(\d+)\/(stat|status)$/);
+    const m = p.match(/^\/proc\/(\d+)\/(stat|status|cmdline)$/);
+    if (m && m[2] === 'cmdline') {
+      const proc = state.processes.get(Number(m[1]));
+      return proc && proc.cmdline ? proc.cmdline : null;
+    }
     if (m) {
       const proc = state.processes.get(Number(m[1]));
       if (!proc || proc.gone) return null;
@@ -75,11 +90,18 @@ export function makeMock(overrides = {}) {
     return files.has(p) ? files.get(p) : null;
   };
   const readdir = async p => {
+    if (p === '/sys/devices/system/cpu') {
+      return state.governorsByCpu ? Object.keys(state.governorsByCpu) : ['cpu0'];
+    }
     if (p === '/proc') return [...state.processes.values()].filter(x => !x.gone)
       .map(x => String(x.pid)).concat(['cpuinfo', 'meminfo', 'self']);
     if (p === '/usr/share/vulkan/icd.d') return ['mock_icd.json', 'notes.txt'];
     if (p === '/sys/class/drm') return ['card0', 'version'];
-    return null;
+    const prefix = p.endsWith('/') ? p : p + '/';
+    const names = [...new Set([...state.contents.keys()]
+      .filter(k => k.startsWith(prefix))
+      .map(k => k.slice(prefix.length).split('/')[0]))];
+    return names.length ? names : null;
   };
   const readdirEntries = async p => {
     const entries = state.library.get(p);
@@ -122,14 +144,20 @@ export function makeMock(overrides = {}) {
     }
     if (cmd.endsWith('powerprofilesctl') && args[0] === 'set') {
       if (!state.profiles.includes(args[1])) return { code: 1, out: '', err: 'unknown profile' };
-      state.profile = args[1]; return ok('');
+      if (!state.ignoreProfileSet) state.profile = args[1]; return ok('');
     }
     if (cmd.endsWith('pkexec') && args[0] && args[0].endsWith('cpupower')) {
       const gov = args[args.indexOf('-g') + 1];
       if (!state.availableGovernors.split(/\s+/).includes(gov)) {
         return { code: 1, out: '', err: 'governor not available' };
       }
-      state.governor = gov; return ok('');
+      if (!state.ignoreGovernorSet) {
+        state.governor = gov;
+        if (state.governorsByCpu && !state.partialGovernorSet) {
+          for (const k of Object.keys(state.governorsByCpu)) state.governorsByCpu[k] = gov;
+        } else if (state.governorsByCpu) state.governorsByCpu.cpu0 = gov;
+      }
+      return ok('');
     }
     return { code: 1, out: '', err: 'unexpected mock command: ' + display };
     function ok(out) { return { code: 0, out, err: '', timedOut: false, cancelled: false }; }
@@ -151,6 +179,14 @@ export function makeMock(overrides = {}) {
       return !!proc && !proc.gone;
     },
     sleep: async () => {},
+    homeDir: '/home/mock',
+    realpath: async p => p,
+    statfs: async () => 200 * 1073741824,
+    journal: {
+      read: async () => state.journalData,
+      write: async v => { state.journalData = v; },
+      clear: async () => { state.journalData = null; },
+    },
     setTimeout: (fn, ms) => { const t = { fn, ms, cleared: false }; timers.push(t); return t; },
     clearTimeout: t => { if (t) t.cleared = true; },
     ...(overrides.engine || {}),

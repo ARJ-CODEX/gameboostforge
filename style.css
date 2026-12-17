@@ -53,8 +53,9 @@ main{max-width:1180px;margin:0 auto;padding:20px 18px 48px}
 .card .value{font-size:32px;font-weight:700;color:var(--gold2);overflow-wrap:anywhere}
 .card .sub{color:var(--muted);font-size:14px;overflow-wrap:anywhere}
 .bar{height:9px;background:#26262e;border-radius:99px;overflow:hidden;margin-top:10px}
-.bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--gold),var(--gold2));
-  border-radius:99px;transition:width .5s ease}
+.bar>i{display:block;width:100%;height:100%;background:linear-gradient(90deg,var(--gold),var(--gold2));
+  border-radius:99px;transform:scaleX(0);transform-origin:left center;
+  transition:transform .65s cubic-bezier(.22,1,.36,1)}
 .bar.hot>i{background:linear-gradient(90deg,#a8121c,var(--red2))}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
   padding:18px;margin-bottom:16px;min-width:0}
@@ -151,7 +152,7 @@ input[type=number]{width:84px}
 .score-ring{width:168px;height:168px;flex:0 0 auto;border-radius:50%;
   background:conic-gradient(var(--red) calc(var(--score,0)*1%),#26262e 0);
   display:flex;flex-direction:column;align-items:center;justify-content:center;
-  position:relative;transition:--score .6s ease}
+  position:relative}
 .score-ring::before{content:"";position:absolute;inset:14px;border-radius:50%;
   background:radial-gradient(circle at 35% 30%,#1e1e26,#0d0d10)}
 .score-num{position:relative;font-size:56px;font-weight:800;color:var(--gold2);line-height:1}
@@ -165,8 +166,10 @@ input[type=number]{width:84px}
   .component-row .bar{grid-column:1/-1;order:3}}
 .pill.boost-on{border-color:var(--red);color:#ffb3b8;font-weight:700}
 .pill.boost-off{color:var(--muted)}
-.session-timer{font-size:52px;font-weight:800;color:var(--red2);line-height:1.1;
-  font-variant-numeric:tabular-nums;margin:6px 0 12px}
+.session-timer{display:block;width:fit-content;max-width:100%;box-sizing:border-box;
+  font-size:clamp(34px,9vw,52px);font-weight:800;color:var(--red2);line-height:1.1;
+  font-variant-numeric:tabular-nums;white-space:nowrap;margin:6px 0 12px;
+  transform-origin:left center}
 .step-row{border:1px solid var(--line);border-left:4px solid var(--gold);border-radius:10px;
   padding:12px 14px;margin:10px 0;overflow-wrap:anywhere;background:#101014}
 .step-row.irreversible{border-left-color:var(--red)}
@@ -184,3 +187,138 @@ td .protected{color:var(--muted);font-size:13.5px}
 @media(max-width:560px){.kv{grid-template-columns:1fr}.kv dt{margin-top:6px}
   .titles p{display:none}.logo{width:36px;height:36px}
   .score-ring{width:132px;height:132px}.score-num{font-size:44px}}
+
+/* v1.1.0 recovery banner */
+.recovery { border: 1px solid rgba(255, 190, 60, .55); margin-bottom: 16px; }
+
+
+/* Gaming motion by A.R.J: compositor-friendly transform/opacity only. */
+body{position:relative;overflow-x:hidden}
+body::before{content:"";position:fixed;inset:-22%;z-index:-1;pointer-events:none;
+  background:
+    radial-gradient(circle at 18% 12%,rgba(224,35,46,.20),transparent 30%),
+    radial-gradient(circle at 82% 8%,rgba(232,179,60,.16),transparent 28%),
+    radial-gradient(circle at 55% 92%,rgba(224,35,46,.10),transparent 34%);
+  transform:translate3d(-1.5%,-1%,0) scale(1)}
+#sparkCanvas{position:fixed;inset:0;width:100%;height:100%;z-index:65;
+  pointer-events:none;background:transparent;border:0;border-radius:0}
+.topbar::after{content:"";position:absolute;left:0;right:0;bottom:-2px;height:2px;
+  background:linear-gradient(90deg,transparent,var(--gold),var(--red2),transparent);
+  transform:translateX(0);opacity:.85}
+.topbar{overflow:hidden}
+.logo{transition:transform .25s cubic-bezier(.22,1,.36,1)}
+.logo:hover{transform:rotate(-4deg) scale(1.06)}
+.live{animation:livePulse 1.8s ease-in-out infinite}
+.live.paused{animation:none}
+@keyframes livePulse{50%{transform:scale(1.28);opacity:.72}}
+.btn{position:relative;overflow:hidden;
+  transition:transform .16s cubic-bezier(.22,1,.36,1),border-color .16s ease,box-shadow .16s ease}
+.btn::after{content:"";position:absolute;inset:-40% auto -40% -35%;width:28%;
+  background:linear-gradient(100deg,transparent,rgba(255,255,255,.34),transparent);
+  transform:translateX(-180%) skewX(-18deg);pointer-events:none}
+.btn:hover::after{transform:translateX(520%) skewX(-18deg);transition:transform .55s ease}
+.btn:hover{transform:translateY(-2px)}
+.btn:active{transform:translateY(0) scale(.965)}
+.btn.primary:hover{box-shadow:0 0 0 1px rgba(246,210,122,.55),0 8px 28px rgba(232,179,60,.28)}
+.btn.danger:hover{box-shadow:0 0 0 1px rgba(255,77,85,.6),0 8px 28px rgba(224,35,46,.34)}
+.nav-item{transition:transform .18s ease,background .18s ease,border-color .18s ease,color .18s ease}
+.nav-item:hover{transform:translateX(5px)}
+.drawer:not([hidden]) .nav-item{animation:navIn .34s cubic-bezier(.22,1,.36,1) both}
+.drawer:not([hidden]) .nav-item:nth-of-type(2){animation-delay:.03s}
+.drawer:not([hidden]) .nav-item:nth-of-type(3){animation-delay:.06s}
+.drawer:not([hidden]) .nav-item:nth-of-type(4){animation-delay:.09s}
+.drawer:not([hidden]) .nav-item:nth-of-type(5){animation-delay:.12s}
+.drawer:not([hidden]) .nav-item:nth-of-type(6){animation-delay:.15s}
+.drawer:not([hidden]) .nav-item:nth-of-type(7){animation-delay:.18s}
+.drawer:not([hidden]) .nav-item:nth-of-type(8){animation-delay:.21s}
+@keyframes navIn{from{opacity:0;transform:translateX(-16px)}to{opacity:1;transform:none}}
+.view{animation:none}
+.view.view-enter{animation:viewIn .38s cubic-bezier(.22,1,.36,1) both}
+@keyframes viewIn{from{opacity:0;transform:translate3d(0,14px,0) scale(.992)}to{opacity:1;transform:none}}
+.panel,.card{transition:transform .22s cubic-bezier(.22,1,.36,1),border-color .22s ease,box-shadow .22s ease}
+.card:hover{transform:translateY(-3px);border-color:rgba(232,179,60,.62);
+  box-shadow:0 12px 30px rgba(0,0,0,.28)}
+.score-panel{position:relative;overflow:hidden}
+.score-panel::after{content:"";position:absolute;inset:auto -15% -70% -15%;height:75%;
+  background:radial-gradient(ellipse at center,rgba(224,35,46,.20),transparent 68%);
+  transform:translateY(18%);opacity:.75;pointer-events:none}
+.score-ring{background:transparent;isolation:isolate;filter:drop-shadow(0 0 18px rgba(224,35,46,.28))}
+.score-ring::before{inset:17px;z-index:0}
+.score-svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);z-index:1}
+.score-track,.score-progress,.score-orbit{fill:none;stroke-linecap:round}
+.score-track{stroke:#26262e;stroke-width:13}
+.score-progress{stroke:url(#scoreGradient);stroke-width:13;
+  stroke-dasharray:452.389;stroke-dashoffset:452.389}
+.score-orbit{stroke:rgba(246,210,122,.42);stroke-width:2;stroke-dasharray:3 13;
+  transform-origin:84px 84px;animation:orbitSpin 11s linear infinite}
+@keyframes orbitSpin{to{transform:rotate(360deg)}}
+.score-num,.score-of{z-index:2}
+.score-ring.score-sweeping .score-num{animation:scorePop .7s cubic-bezier(.22,1,.36,1)}
+@keyframes scorePop{35%{transform:scale(1.08)}}
+.component-row .bar,.live-meter{position:relative}
+.bar>i::after{content:"";position:absolute;inset:0;border-radius:inherit;
+  background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.38) 50%,transparent 80%);
+  transform:translateX(-110%)}
+.bar{position:relative}
+.live-meter{height:8px;margin-top:12px}
+.advice-row{animation:checkIn .42s cubic-bezier(.22,1,.36,1) both;
+  animation-delay:calc(var(--i,0)*55ms)}
+@keyframes checkIn{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}
+.advice-row .pill{transition:transform .18s ease}
+.advice-row:hover .pill{transform:scale(1.08)}
+.pill.boost-on{animation:boostBadge 1.5s ease-in-out infinite}
+@keyframes boostBadge{50%{transform:scale(1.045);opacity:.82}}
+#sessionPanel{position:relative;overflow:hidden;border-color:rgba(255,77,85,.62)}
+#sessionPanel::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(115deg,transparent 25%,rgba(255,77,85,.13) 48%,transparent 68%);
+  transform:translateX(-75%)}
+.session-timer{text-shadow:0 0 24px rgba(255,77,85,.42)}
+.boost-charge{position:relative;height:18px;margin:0 0 16px;border:1px solid rgba(246,210,122,.42);
+  border-radius:99px;overflow:hidden;background:#101014}
+.boost-charge i{position:absolute;top:0;bottom:0;left:-45px;width:calc(100% + 45px);transform-origin:left center;transform:scaleX(.72);
+  background:repeating-linear-gradient(115deg,var(--red) 0 18px,#ff7a3c 18px 27px,var(--gold) 27px 45px);
+  animation:chargeFlow 1.15s linear infinite}
+.boost-charge span{position:relative;z-index:1;display:flex;height:100%;align-items:center;justify-content:center;
+  font-size:11px;font-weight:800;letter-spacing:.18em;color:#fff;text-shadow:0 1px 5px #000}
+@keyframes chargeFlow{to{transform:scaleX(.72) translateX(45px)}}
+#sessionPanel.boost-igniting{animation:boostIgnite .9s cubic-bezier(.22,1,.36,1)}
+#sessionPanel.boost-igniting .boost-charge i{animation:chargeUp .9s cubic-bezier(.22,1,.36,1) both}
+#sessionPanel.boost-igniting .session-timer{animation:timerIgnite .9s cubic-bezier(.22,1,.36,1)}
+@keyframes boostIgnite{25%{transform:scale(1.012)}55%{transform:scale(.996)}}
+@keyframes chargeUp{from{transform:scaleX(0)}70%{transform:scaleX(1)}to{transform:scaleX(.72)}}
+@keyframes timerIgnite{35%{transform:scale(1.07)}}
+.modal{animation:modalIn .3s cubic-bezier(.22,1,.36,1) both}
+@keyframes modalIn{from{opacity:0;transform:translateY(16px) scale(.97)}to{opacity:1;transform:none}}
+.toast{animation:toastIn .32s cubic-bezier(.22,1,.36,1) both}
+@keyframes toastIn{from{opacity:0;transform:translate(-50%,16px) scale(.97)}
+  to{opacity:1;transform:translate(-50%,0) scale(1)}}
+.step-row{animation:checkIn .36s cubic-bezier(.22,1,.36,1) both}
+.step-row:nth-child(2){animation-delay:.05s}.step-row:nth-child(3){animation-delay:.1s}
+.step-row:nth-child(4){animation-delay:.15s}.step-row:nth-child(5){animation-delay:.2s}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  #sparkCanvas{display:none!important}
+}
+body.reduced-motion #sparkCanvas{display:none!important}
+
+/* Overflow law (2026-12-17 audit): text, numbers, paths and env values
+   must never overflow their frames, even unbreakable tokens at large
+   font sizes. Long content wraps anywhere; flex/grid children may
+   shrink; controls stay inside the viewport. Tables keep their
+   horizontal scroll wrapper. */
+*,*::before,*::after{min-width:0}
+html,body{max-width:100%;overflow-x:hidden}
+body{overflow-wrap:anywhere}
+img,svg,canvas,video{max-width:100%}
+button,input,select,textarea{max-width:100%;overflow-wrap:anywhere}
+.btn,.nav-item,.pill,.badge{white-space:normal;overflow-wrap:anywhere;height:auto}
+.icon-btn{overflow:hidden;flex:0 0 auto;white-space:nowrap;text-overflow:ellipsis}
+.card .value,.stat-num,.score-num,.sysctl-value,.kernel-card .name{
+  overflow-wrap:anywhere;word-break:normal;max-width:100%}
+.session-timer{max-width:100%;overflow-wrap:anywhere}
+.topbar,.top-actions,.panel-head,.toolbar,.row,.list-row,.detail-head{
+  flex-wrap:wrap}
+input[type=search]{min-width:min(220px,100%)}
+.list-row .grow,.shortcut-row .grow{min-width:min(220px,100%)}
+pre,code{overflow-wrap:anywhere}
+.modal,.toast{max-width:min(94vw,640px);overflow-wrap:anywhere}

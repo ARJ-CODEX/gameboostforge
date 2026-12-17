@@ -3,7 +3,7 @@
    sandboxed renderer, single instance, tracked children killed on quit.
    If a boost session is active at quit, restoring previous values is
    attempted before the app closes. Fully offline. */
-const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, session } = require('electron');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
@@ -33,7 +33,16 @@ async function saveSettings(next) {
   return settings;
 }
 
+function journalPath() { return path.join(app.getPath('userData'), 'session-journal.json'); }
 const engine = createEngine({
+  journal: {
+    read: async () => {
+      try { return JSON.parse(await fsp.readFile(journalPath(), 'utf8')); }
+      catch { return null; }
+    },
+    write: value => writeJsonAtomic(journalPath(), value),
+    clear: async () => { try { await fsp.unlink(journalPath()); } catch {} },
+  },
   onAudit: (_entry, all) => {
     clearTimeout(auditWriteTimer);
     auditWriteTimer = setTimeout(() => {
@@ -46,6 +55,92 @@ async function loadAudit() {
   try { engine.loadAudit(JSON.parse(await fsp.readFile(auditPath(), 'utf8'))); } catch {}
 }
 
+
+/* ---------- Back/close law (2026-12-17) ----------
+   Closing the window from the root screen always asks Stay/Exit first
+   (Stay is the default). Unsaved data or a running operation gets
+   stronger wording naming exactly what would be lost or stopped.
+   Cleanup (child processes, timers, auto-revert/restore) runs only
+   after Exit is confirmed, so a confirmed exit leaves no zombie or
+   orphaned processes behind. Internal navigation stays immediate
+   unless unsaved data or a running operation is involved. */
+let arjAllowClose = false;
+let arjClosePromptOpen = false;
+const arjMainCloseState = () => {
+    const status = engine.sessionStatus();
+    if (status && status.active) return { running: true, detail: 'A boost session is active. ' +
+      'If you exit, GameBoostForge first restores the previous governor and power profile, then closes. ' +
+      'Programs closed for the session are not restarted.' };
+    if (engine.activeChildCount() > 0)
+      return { running: true, detail: 'A boost or scan command is still running and will be stopped.' };
+    return null;
+  };
+const arjCleanupBeforeExit = async () => {
+    const status = engine.sessionStatus();
+    if (status && status.active) {
+      quitRestoreAttempted = true;
+      engine.logAudit('app-quit', 'Exit confirmed during an active boost session; attempting to restore previous values first');
+      try { await engine.endSession(); } catch {}
+    }
+    clearTimeout(auditWriteTimer);
+    try { await writeJsonAtomic(auditPath(), engine.auditLog()); } catch {}
+    engine.killAllChildren();
+  };
+async function arjRendererCloseState(target) {
+  try {
+    if (!target || target.isDestroyed() || target.webContents.isDestroyed()) return null;
+    return await Promise.race([
+      target.webContents.executeJavaScript(
+        'window.__arjCloseState ? window.__arjCloseState() : null'),
+      new Promise(resolve => setTimeout(() => resolve(null), 1500)),
+    ]);
+  } catch { return null; }
+}
+function installCloseGuard(target) {
+  target.on('close', event => {
+    if (arjAllowClose) return;
+    event.preventDefault();
+    if (arjClosePromptOpen) return;
+    arjClosePromptOpen = true;
+    void (async () => {
+      try {
+        const states = [await arjRendererCloseState(target)];
+        try { states.push(arjMainCloseState ? arjMainCloseState() : null); } catch {}
+        const details = [];
+        let dirty = false;
+        let running = false;
+        for (const state of states) {
+          if (!state || typeof state !== 'object') continue;
+          if (state.dirty) dirty = true;
+          if (state.running) running = true;
+          if (typeof state.detail === 'string' && state.detail.trim() &&
+              !details.includes(state.detail.trim())) details.push(state.detail.trim());
+        }
+        const atRisk = dirty || running || details.length > 0;
+        const { response } = await dialog.showMessageBox(target, {
+          type: atRisk ? 'warning' : 'question',
+          title: 'Exit GameBoostForge?',
+          message: atRisk
+            ? 'Exit GameBoostForge and discard or stop what is in progress?'
+            : 'Exit GameBoostForge?',
+          detail: details.length ? details.join('\n\n')
+            : 'Choose Stay to keep using GameBoostForge, or Exit to close it.',
+          buttons: ['Stay', 'Exit'],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        });
+        if (response !== 1) return;
+        try { await arjCleanupBeforeExit(); } catch {}
+        arjAllowClose = true;
+        if (!target.isDestroyed()) target.close();
+      } finally {
+        arjClosePromptOpen = false;
+      }
+    })();
+  });
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1240, height: 860, minWidth: 380, minHeight: 560,
@@ -54,11 +149,14 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
   win.removeMenu();
   win.loadFile(path.join(__dirname, 'index.html'));
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.on('closed', () => { win = null; });
+  installCloseGuard(win);
 }
 
 const gotLock = app.requestSingleInstanceLock();
@@ -70,13 +168,19 @@ else {
   app.whenReady().then(async () => {
     await loadSettings();
     await loadAudit();
+    await engine.loadRecovery();
     engine.logAudit('app-start', 'GameBoostForge started');
     // Every handler verifies the sender is our own window and validates
     // its input again in the main process / engine. Renderer input is
     // never trusted.
-    const guard = handler => (event, input) => {
+    const guard = handler => async (event, input) => {
       if (!win || event.sender !== win.webContents) return { ok: false, error: 'Rejected request.' };
-      return handler(input);
+      try { return await handler(input); }
+      catch (e) {
+        engine.logAudit('ipc-error', 'A request failed in the main process',
+          core.cleanText(e && e.message, 200));
+        return { ok: false, error: 'The request failed. Nothing was changed.' };
+      }
     };
     ipcMain.handle('gbf:snapshot', guard(() => engine.snapshot()));
     ipcMain.handle('gbf:settings-get', guard(() => settings));
@@ -88,6 +192,10 @@ else {
       if (picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
       return engine.scanLibrary(picked.filePaths[0]);
     }));
+    ipcMain.handle('gbf:library-detect', guard(() => engine.detectLibraries()));
+    ipcMain.handle('gbf:library-scan-detected', guard(input => engine.scanDetectedLibrary(input)));
+    ipcMain.handle('gbf:recovery-restore', guard(() => engine.recoverRestore()));
+    ipcMain.handle('gbf:recovery-dismiss', guard(() => engine.dismissRecovery()));
     ipcMain.handle('gbf:boost-plan', guard(input => engine.planBoost(input)));
     ipcMain.handle('gbf:boost-start', guard(input => {
       const planId = core.validatePlanId(input);
@@ -128,6 +236,12 @@ else {
 }
 
 let quitRestoreAttempted = false;
+let auditFlushed = false;
+async function flushAudit() {
+  clearTimeout(auditWriteTimer);
+  try { await writeJsonAtomic(auditPath(), engine.auditLog()); } catch {}
+  auditFlushed = true;
+}
 app.on('before-quit', event => {
   const status = engine.sessionStatus();
   if (status && status.active && !quitRestoreAttempted) {
@@ -136,13 +250,17 @@ app.on('before-quit', event => {
     // which the audit log records honestly.
     quitRestoreAttempted = true;
     event.preventDefault();
-    engine.logAudit('app-quit', 'Quit requested during an active boost session; restoring previous values first');
+    engine.logAudit('app-quit', 'Quit requested during an active boost session; attempting to restore previous values first');
     engine.endSession()
       .catch(() => {})
-      .finally(() => { engine.killAllChildren(); app.quit(); });
+      .finally(async () => { await flushAudit(); engine.killAllChildren(); app.quit(); });
     return;
   }
-  clearTimeout(auditWriteTimer);
+  if (!auditFlushed) {
+    event.preventDefault();
+    flushAudit().finally(() => { engine.killAllChildren(); app.quit(); });
+    return;
+  }
   engine.killAllChildren();
 });
 app.on('window-all-closed', () => {

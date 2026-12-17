@@ -6,6 +6,8 @@ const { contextBridge } = require('electron');
 const HOSTILE = '<script>alert(1)</script>';
 let settings = { intervalMs: 3000, reducedMotion: false, heavyOnly: true };
 let session = null;
+let recovery = { startedAt: new Date().toISOString(), previousGovernor: 'powersave',
+  previousProfile: 'balanced', appliedTypes: ['governor', 'power-profile'] };
 let auditEntries = [
   { at: new Date().toISOString(), type: 'app-start', message: 'GameBoostForge started', detail: '' },
   { at: new Date().toISOString(), type: 'plan', message: `Previewed ${HOSTILE}`, detail: 'mock detail' },
@@ -13,7 +15,8 @@ let auditEntries = [
 const proc = (pid, comm, cpu, rss, closable, reason, heavy = true) => ({
   pid, comm, state: 'S', ppid: 1, uid: closable ? 1000 : 0, ownUid: closable,
   threads: 4, nice: 0, cpuPercent: cpu, rssBytes: rss, startTime: 5000 + pid,
-  heavy, closable, protectedReason: reason, isSelf: pid === 4242 });
+  heavy, closable, protectedReason: reason, isSelf: pid === 4242,
+  likelyGame: pid === 5001 });
 const processes = [
   proc(5001, HOSTILE, 145.5, 2400000000, true, null),
   proc(5002, 'chat-app-with-a-very-long-name-that-must-not-overflow-the-table', 60, 900000000, true, null),
@@ -44,6 +47,11 @@ function snapshot() {
         { id: 'load', label: 'Current load', points: 9, max: 15, detail: 'Load average 1.20 over 8 core(s) · 4 heavy process(es) running' },
         { id: 'power', label: 'Power settings', points: 6, max: 10, detail: 'CPU governor: powersave · power profile: balanced' },
       ] },
+    advice: [
+      { level: 'warn', title: 'Running on battery', detail: 'Battery is discharging at 35%. Plug in for a long session.' },
+      { level: 'info', title: 'Heavy programs are running', detail: '4 heavy processes are using CPU or memory.' },
+    ],
+    recovery: session ? null : recovery,
     session };
 }
 contextBridge.exposeInMainWorld('gameBoostForge', {
@@ -56,7 +64,18 @@ contextBridge.exposeInMainWorld('gameBoostForge', {
     children: [{ name: 'AlphaGame', bytes: 2005004096, files: 3, dirs: 1 },
       { name: HOSTILE, bytes: 500002048, files: 2, dirs: 0 }],
     extensions: [{ ext: 'pak', files: 2, bytes: 2500000000 }],
+    games: [{ appid: '570', name: 'Example Game ' + HOSTILE, installDir: 'ExampleGame', sizeOnDisk: 9999000000 }],
     note: 'Read-only scan. Symbolic links are counted but never followed. Nothing was modified.' } }),
+  libraryDetect: async () => [{ label: 'Steam library', path: '/home/user/.steam/steam/steamapps' }],
+  libraryScanDetected: async () => ({ ok: true, library: {
+    root: '/home/user/.steam/steam/steamapps', totalBytes: 2505000000, fileCount: 6, dirCount: 3,
+    symlinkCount: 1, executableCount: 2, errorCount: 0, truncated: false,
+    children: [{ name: 'common', bytes: 2505000000, files: 6, dirs: 2 }],
+    extensions: [{ ext: 'pak', files: 2, bytes: 2500000000 }],
+    games: [{ appid: '570', name: 'Example Game', installDir: 'ExampleGame', sizeOnDisk: 9999000000 }],
+    note: 'Read-only scan. Symbolic links are counted but never followed. Nothing was modified.' } }),
+  recoveryRestore: async () => { recovery = null; return { ok: true, restored: [] }; },
+  recoveryDismiss: async () => { recovery = null; return { ok: true }; },
   boostPlan: async options => {
     if (!options.governor && !options.powerProfile && !options.close.length) {
       return { ok: false, errors: ['Choose at least one boost action.'] };

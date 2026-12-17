@@ -328,6 +328,17 @@ function buildBoostPlan(options, state, processes, ctx) {
       }
     }
   }
+  if (options.governor && state && state.governorTruncated) {
+    errors.push(`CPU governor: this machine reports ${state.governorPolicyCount || 'more than 256'} CPU policies, ` +
+      'more than GameBoostForge can verify one by one, so the governor step is refused rather than partially checked.');
+    return { ok: false, errors, warnings };
+  }
+  if (options.governor && Array.isArray(state && state.mixedGovernors) &&
+      state.mixedGovernors.length > 1) {
+    errors.push(`CPU governor: different CPU policies use different governors (${state.mixedGovernors.join(', ')}). ` +
+      'GameBoostForge will not flatten them into one value it cannot restore exactly, so the governor step is refused.');
+    return { ok: false, errors, warnings };
+  }
   const byPid = new Map((processes || []).map(p => [p.pid, p]));
   const closeList = [];
   for (const ref of options.close || []) {
@@ -340,7 +351,12 @@ function buildBoostPlan(options, state, processes, ctx) {
     const reason = closableReason(proc, ctx);
     if (reason) { errors.push(`Process ${proc.comm} (${proc.pid}) cannot be closed: ${reason}`); continue; }
     closeList.push({ pid: proc.pid, comm: proc.comm, startTime: proc.startTime,
-      rssBytes: proc.rssBytes || 0, cpuPercent: proc.cpuPercent });
+      rssBytes: proc.rssBytes || 0, cpuPercent: proc.cpuPercent,
+      likelyGame: !!proc.likelyGame });
+    if (proc.likelyGame) {
+      warnings.push(`${proc.comm} (PID ${proc.pid}) looks like a running game. ` +
+        'Closing it may lose unsaved game progress; only keep it in the close list if that is intended.');
+    }
     steps.push({ type: 'close-process',
       label: `Send SIGTERM to ${proc.comm} (PID ${proc.pid}). Unsaved work in that program may be lost. It cannot be restarted by GameBoostForge.`,
       argv: null, display: `SIGTERM → PID ${proc.pid} (${proc.comm})`,
@@ -363,7 +379,15 @@ function validateLibraryRoot(p) {
     return { ok: false, error: 'Choose a folder first.' };
   }
   if (!p.startsWith('/')) return { ok: false, error: 'The library folder must be an absolute path.' };
-  const norm = p.replace(/\/+$/, '') || '/';
+  // Resolve '.' and '..' segments lexically so /home/user/../../proc
+  // cannot slip past the system-folder guard.
+  const parts = [];
+  for (const seg of p.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') parts.pop();
+    else parts.push(seg);
+  }
+  const norm = '/' + parts.join('/');
   if (['/proc', '/sys', '/dev'].some(d => norm === d || norm.startsWith(d + '/'))) {
     return { ok: false, error: 'System folders under /proc, /sys, and /dev cannot be scanned.' };
   }
@@ -385,6 +409,7 @@ function finalizeLibraryScan(raw) {
     symlinkCount: r.symlinkCount || 0, executableCount: r.executableCount || 0,
     errorCount: r.errorCount || 0, truncated: !!r.truncated,
     maxDepth: r.maxDepth || 0, children, extensions,
+    games: (r.games || []).slice().sort((a, b) => (b.sizeOnDisk || 0) - (a.sizeOnDisk || 0)).slice(0, 500),
     note: 'Read-only scan. Symbolic links are counted but never followed. Nothing was modified.' };
 }
 
@@ -469,7 +494,109 @@ function buildReportText(report) {
   return lines.join('\n') + '\n';
 }
 
+/* ---------- v1.1.0: manifests, advice, journal, game detection ---------- */
+/* Parse one Steam-style appmanifest_*.acf (KeyValues text). Pure and
+   bounded; unknown or hostile content yields null fields, never throws. */
+function parseSteamManifest(text) {
+  const s = String(text || '').slice(0, 262144);
+  const get = key => {
+    const m = s.match(new RegExp('"' + key + '"\\s+"([^"]{0,300})"', 'i'));
+    return m ? cleanText(m[1], 200) : null;
+  };
+  const appid = get('appid');
+  const name = get('name');
+  if (!appid || !/^\d{1,12}$/.test(appid) || !name) return null;
+  const size = Number(get('SizeOnDisk'));
+  return { appid, name, installDir: get('installdir'),
+    sizeOnDisk: Number.isFinite(size) && size > 0 ? size : null,
+    stateFlags: get('StateFlags') };
+}
+/* Parse Steam libraryfolders.vdf: returns bounded absolute library paths
+   from "path" entries. Pure and hostile-input safe. */
+function parseLibraryFolders(text) {
+  const s = String(text || '').slice(0, 262144);
+  const out = [];
+  const re = /"path"\s+"([^"]{1,1024})"/gi;
+  let m;
+  while ((m = re.exec(s)) && out.length < 32) {
+    const p = m[1].replace(/\\\\/g, '/');
+    if (p.startsWith('/') && !p.includes('\x00') && !out.includes(p)) out.push(p);
+  }
+  return out;
+}
+/* Heuristic only, labelled as such in the UI: a process whose command
+   line runs from a known game-library layout is probably a game. */
+function likelyGameFromCmdline(cmdline) {
+  const s = String(cmdline || '').replace(/\x00/g, ' ').slice(0, 4096);
+  return /steamapps[\\/]common[\\/]|heroic[\\/]|lutris[\\/]|games[\\/][^\\/]+[\\/].*\.(x86_64|exe)\b/i.test(s) ||
+    /\b(steam|heroic|lutris)\b[^\n]*\b(run|launch)\b/i.test(s);
+}
+/* Actionable pre-play checklist. Advice only: it never changes anything
+   and never predicts frame rates. */
+function readinessAdvice(input) {
+  const i = input || {}; const out = [];
+  const mem = i.memory || {};
+  const swapUsed = (mem.swapTotalBytes || 0) - (mem.swapFreeBytes || 0);
+  if (mem.swapTotalBytes > 0 && swapUsed > 256 * 1024 * 1024) {
+    out.push({ level: 'warn', title: 'Swap is in use',
+      detail: `${formatBytes(swapUsed)} of swap is occupied, which usually means memory pressure. ` +
+        'Closing heavy programs before playing helps more than any power setting.' });
+  }
+  if (i.battery && i.battery.present && !i.battery.acOnline) {
+    out.push({ level: 'warn', title: 'Running on battery',
+      detail: `Battery is ${i.battery.status || 'discharging'}` +
+        (i.battery.capacity != null ? ` at ${i.battery.capacity}%` : '') +
+        '. Performance settings drain it quickly and many laptops limit power on battery; plug in for a long session.' });
+  }
+  if (i.thermalC != null && i.thermalC >= 85) {
+    out.push({ level: 'warn', title: 'System is hot',
+      detail: `The hottest reported thermal zone is ${Math.round(i.thermalC)} °C. ` +
+        'Heat can make the processor slow itself down; check vents and airflow before a long session.' });
+  } else if (i.thermalC != null) {
+    out.push({ level: 'ok', title: 'Temperature looks normal',
+      detail: `Hottest reported thermal zone: ${Math.round(i.thermalC)} °C.` });
+  }
+  if (i.diskFreeBytes != null && i.diskFreeBytes < 10 * 1073741824) {
+    out.push({ level: 'warn', title: 'Little free disk space',
+      detail: `Only ${formatBytes(i.diskFreeBytes)} is free on the home filesystem. ` +
+        'Game updates, shader caches, and saves may fail; free space before installing or updating games.' });
+  }
+  if ((i.heavyCount || 0) > 2) {
+    out.push({ level: 'info', title: 'Heavy programs are running',
+      detail: `${i.heavyCount} heavy processes are using CPU or memory. ` +
+        'Review Heavy Processes and add only programs you recognise to the close list.' });
+  }
+  if (i.governor && i.governor !== 'performance') {
+    out.push({ level: 'info', title: 'Power settings are not at performance',
+      detail: `CPU governor is "${i.governor}"` +
+        (i.powerProfile ? ` and the power profile is "${i.powerProfile}"` : '') +
+        '. A boost session can raise both temporarily and restores them afterwards.' });
+  }
+  if (!out.length) {
+    out.push({ level: 'ok', title: 'Nothing obvious to fix',
+      detail: 'No swap pressure, battery, heat, disk-space, or heavy-process warning was detected.' });
+  }
+  return out;
+}
+/* Crash-recovery journal: only whitelisted previous values are accepted.
+   Restore commands are always rebuilt from these values, never stored. */
+function validateSessionJournal(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  if (input.version !== 1) return null;
+  const governor = input.previousGovernor == null ? null : cleanGovernor(input.previousGovernor);
+  const profile = input.previousProfile == null ? null : parsePowerProfileGet(input.previousProfile);
+  if (input.previousGovernor != null && !governor) return null;
+  if (input.previousProfile != null && !profile) return null;
+  if (!governor && !profile) return null;
+  const startedAt = cleanText(input.startedAt, 40);
+  return { version: 1, startedAt: startedAt || null,
+    previousGovernor: governor, previousProfile: profile,
+    appliedTypes: (Array.isArray(input.appliedTypes) ? input.appliedTypes : [])
+      .filter(t => ['governor', 'power-profile'].includes(t)) };
+}
+
 module.exports = { clamp, cleanText, formatBytes, formatDuration,
+  parseSteamManifest, parseLibraryFolders, likelyGameFromCmdline, readinessAdvice, validateSessionJournal,
   parseCpuInfo, parseMemInfo, parseLoadAvg, parseUptime, parseProcStat,
   parseProcStatus, cpuPercent, aggregateProcStats, parseLspci,
   parseGovernorList, cleanGovernor, POWER_PROFILES, parsePowerProfileGet,

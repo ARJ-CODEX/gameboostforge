@@ -10,6 +10,101 @@ const viewStack = [];
 const closeSelection = new Map(); // pid -> {pid, startTime, comm}
 let pendingPlanId = null;
 let sessionStartedAtMs = null;
+let displayedScore = 0, scoreFrame = null, sparkFrame = null, sparkTimer = null;
+let adviceSignature = '', componentsSignature = '', cardsSignature = '', ignitePending = false;
+let procSignature = '';
+const SCORE_CIRCUMFERENCE = 452.389;
+const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+function motionReduced() { return !!settings.reducedMotion || motionQuery.matches; }
+function setScoreVisual(value) {
+  const score = Math.max(0, Math.min(100, Number(value) || 0));
+  displayedScore = score;
+  $('scoreNum').textContent = String(Math.round(score));
+  $('scoreRing').style.setProperty('--score', score);
+  $('scoreProgress').style.strokeDashoffset =
+    String(SCORE_CIRCUMFERENCE * (1 - score / 100));
+}
+function animateScore(target) {
+  const goal = Math.max(0, Math.min(100, Number(target) || 0));
+  if (scoreFrame) cancelAnimationFrame(scoreFrame);
+  scoreFrame = null;
+  if (motionReduced() || document.hidden || Math.abs(goal - displayedScore) < 0.5) {
+    $('scoreRing').classList.remove('score-sweeping');
+    setScoreVisual(goal); return;
+  }
+  const from = displayedScore, started = performance.now(), duration = 760;
+  $('scoreRing').classList.remove('score-sweeping');
+  void $('scoreRing').offsetWidth;
+  $('scoreRing').classList.add('score-sweeping');
+  const step = now => {
+    const t = Math.min(1, (now - started) / duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    setScoreVisual(from + (goal - from) * eased);
+    if (t < 1 && !document.hidden) scoreFrame = requestAnimationFrame(step);
+    else { scoreFrame = null; setScoreVisual(goal);
+      $('scoreRing').classList.remove('score-sweeping'); }
+  };
+  scoreFrame = requestAnimationFrame(step);
+}
+function stopSparks() {
+  if (sparkFrame) cancelAnimationFrame(sparkFrame);
+  sparkFrame = null;
+  clearTimeout(sparkTimer); sparkTimer = null;
+  const canvas = $('sparkCanvas');
+  if (canvas) canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+}
+function sparkBurst(anchor) {
+  if (motionReduced() || document.hidden || !anchor) return;
+  stopSparks();
+  const canvas = $('sparkCanvas'), ctx = canvas.getContext('2d');
+  const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+  canvas.width = Math.floor(innerWidth * dpr);
+  canvas.height = Math.floor(innerHeight * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const rect = anchor.getBoundingClientRect();
+  // Burst from the timer's right side, never over the centred BOOST ENERGY label.
+  const cx = Math.max(rect.left + 90, rect.right - 110), cy = rect.top + 92;
+  const colors = ['#f6d27a', '#e8b33c', '#ff4d55', '#e0232e'];
+  const particles = Array.from({ length: 64 }, (_, i) => {
+    const angle = (Math.PI * 2 * i) / 64 + Math.random() * 0.22;
+    const speed = 90 + Math.random() * 260;
+    return { x: cx, y: cy, vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 55, life: 0, ttl: 620 + Math.random() * 420,
+      size: 2.2 + Math.random() * 4, color: colors[i % colors.length] };
+  });
+  let last = performance.now();
+  const frame = now => {
+    const dt = Math.min(34, now - last); last = now;
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    let alive = false;
+    for (const p of particles) {
+      p.life += dt;
+      if (p.life >= p.ttl) continue;
+      alive = true;
+      p.vy += 330 * dt / 1000;
+      p.x += p.vx * dt / 1000; p.y += p.vy * dt / 1000;
+      const alpha = 1 - p.life / p.ttl;
+      ctx.globalAlpha = alpha; ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size * alpha + 0.4, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = alpha * 0.55; ctx.strokeStyle = p.color; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    if (alive && !document.hidden) sparkFrame = requestAnimationFrame(frame);
+    else stopSparks();
+  };
+  sparkFrame = requestAnimationFrame(frame);
+  sparkTimer = setTimeout(stopSparks, 1250);
+}
+function igniteBoost() {
+  const panel = $('sessionPanel');
+  panel.classList.remove('boost-igniting');
+  void panel.offsetWidth;
+  if (!motionReduced()) panel.classList.add('boost-igniting');
+  sparkBurst(panel);
+  setTimeout(() => panel.classList.remove('boost-igniting'), 950);
+}
 
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
@@ -36,7 +131,10 @@ function toast(msg) {
 function showView(name, push = true) {
   if (push && name !== currentView) viewStack.push(currentView);
   currentView = name;
-  document.querySelectorAll('.view').forEach(v => { v.hidden = v.id !== 'view-' + name; });
+  document.querySelectorAll('.view').forEach(v => {
+    v.hidden = v.id !== 'view-' + name;
+    v.classList.toggle('view-enter', v.id === 'view-' + name && !motionReduced());
+  });
   document.querySelectorAll('.nav-item').forEach(b =>
     b.classList.toggle('active', b.dataset.view === name));
   $('backBtn').disabled = viewStack.length === 0;
@@ -69,36 +167,62 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------- Rendering ---------- */
-function card(label, value, sub) {
+function card(label, value, sub, percent = null, hot = false) {
+  const meter = percent == null ? '' :
+    `<div class="bar live-meter${hot ? ' hot' : ''}" aria-hidden="true">` +
+    `<i data-scale="${Math.max(0, Math.min(100, percent)) / 100}"></i></div>`;
   return `<div class="card"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div>` +
-    `<div class="sub">${esc(sub)}</div></div>`;
+    `<div class="sub">${esc(sub)}</div>${meter}</div>`;
+}
+function applyBarScales(container) {
+  // CSP blocks inline style attributes; CSSOM assignment is the safe path
+  // and lets the transform transition ease from scaleX(0).
+  container.querySelectorAll('.bar>i[data-scale]').forEach(el => {
+    requestAnimationFrame(() => {
+      el.style.transform = `scaleX(${Number(el.dataset.scale) || 0})`;
+    });
+  });
 }
 function renderSnap(s) {
   lastSnap = s;
   $('subtitle').textContent = `${s.hostname} · readiness and reversible boost`;
   const r = s.readiness;
-  $('scoreNum').textContent = String(r.score);
-  $('scoreRing').style.setProperty('--score', r.score);
+  animateScore(r.score);
   $('scoreRing').setAttribute('aria-label', `Readiness score ${r.score} of 100, ${r.grade}`);
   $('scoreGrade').textContent = `${r.grade} — ${r.score}/100`;
   $('scoreDisclaimer').textContent = r.disclaimer;
-  $('scoreComponents').innerHTML = r.components.map(c => `
+  const nextComponents = JSON.stringify(r.components);
+  if (nextComponents !== componentsSignature) {
+    componentsSignature = nextComponents;
+    $('scoreComponents').innerHTML = r.components.map(c => `
     <div class="component-row">
       <span>${esc(c.label)}</span>
-      <span class="bar${c.points / c.max < 0.4 ? ' hot' : ''}"><i style="width:${Math.round(c.points / c.max * 100)}%"></i></span>
+      <span class="bar${c.points / c.max < 0.4 ? ' hot' : ''}"><i data-scale="${Math.max(0, Math.min(1, c.points / c.max))}"></i></span>
       <span>${esc(c.points)} / ${esc(c.max)}</span>
       <span class="detail">${esc(c.detail)}</span>
     </div>`).join('');
-  $('statCards').innerHTML = [
+    applyBarScales($('scoreComponents'));
+  }
+  const loadPercent = s.cpu.logicalCores
+    ? Math.min(100, Number(s.load.one) / s.cpu.logicalCores * 100) : 0;
+  const nextCards = [
     card('Processor', `${s.cpu.logicalCores || '?'} cores`,
-      `${s.cpu.model}${s.cpu.mhz ? ' · ' + s.cpu.mhz + ' MHz reported' : ''}`),
+      `${s.cpu.model}${s.cpu.mhz ? ' · ' + s.cpu.mhz + ' MHz reported' : ''}`, loadPercent, loadPercent > 75),
     card('Memory available', fmtBytes(s.memory.availableBytes),
-      `of ${fmtBytes(s.memory.totalBytes)} · ${s.memory.usedPercent}% used`),
+      `of ${fmtBytes(s.memory.totalBytes)} · ${s.memory.usedPercent}% used`,
+      s.memory.usedPercent, s.memory.usedPercent > 85),
     card('Load average', Number(s.load.one).toFixed(2),
-      `5 min ${Number(s.load.five).toFixed(2)} · 15 min ${Number(s.load.fifteen).toFixed(2)}`),
-    card('Heavy processes', String(s.heavyCount), `${s.processCount} processes total`),
+      `5 min ${Number(s.load.five).toFixed(2)} · 15 min ${Number(s.load.fifteen).toFixed(2)}`,
+      loadPercent, loadPercent > 75),
+    card('Heavy processes', String(s.heavyCount), `${s.processCount} processes total`,
+      Math.min(100, s.heavyCount * 12), s.heavyCount >= 6),
     card('Uptime', fmtDuration(s.uptimeSec), 'since last boot'),
   ].join('');
+  if (nextCards !== cardsSignature) {
+    cardsSignature = nextCards;
+    $('statCards').innerHTML = nextCards;
+    applyBarScales($('statCards'));
+  }
   $('gpuBody').innerHTML = s.gpus.length
     ? s.gpus.map(g => `<div class="list-row"><div class="grow"><strong>${esc(g.name)}</strong><br>
         <span class="muted small">${esc(g.kind)} · ${esc(g.slot)}${g.discreteHint ? ' · discrete-class' : ''}</span></div></div>`).join('') +
@@ -120,6 +244,18 @@ function renderSnap(s) {
     toolLine('glxinfo', s.tools.glxinfo, 'OpenGL information tool (presence checked only)') +
     toolLine('cpupower + pkexec', s.tools.cpupower && s.tools.pkexec, 'Governor change with administrator approval') +
     toolLine('powerprofilesctl', s.tools.powerprofilesctl, 'Power profile control');
+  const nextAdvice = JSON.stringify(s.advice || []);
+  if (nextAdvice !== adviceSignature) {
+    adviceSignature = nextAdvice;
+    $('adviceBody').innerHTML = (s.advice || []).map((a, i) => `
+    <div class="list-row advice-row" data-i="${i}"><span class="pill ${a.level === 'warn' ? 'down' : a.level === 'ok' ? 'up' : 'mine'}">${esc(a.level)}</span>
+      <div class="grow"><strong>${esc(a.title)}</strong><br>
+      <span class="muted small">${esc(a.detail)}</span></div></div>`).join('') ||
+    '<p class="muted">No advice available.</p>';
+    $('adviceBody').querySelectorAll('.advice-row').forEach(el =>
+      el.style.setProperty('--i', el.dataset.i || 0));
+  }
+  renderRecovery(s.recovery);
   $('sysLine').textContent =
     `Sampled ${new Date(s.at).toLocaleTimeString('en-US')} · readiness is a headroom indicator, not a benchmark.`;
   // Boost option hints reflect real availability.
@@ -150,10 +286,22 @@ function renderProcesses(s) {
   }
   // Drop selections whose process exited or changed identity.
   const alive = new Map(s.allProcesses.map(p => [p.pid, p]));
+  let pruned = 0;
   for (const [pid, sel] of [...closeSelection]) {
     const cur = alive.get(pid);
-    if (!cur || cur.startTime !== sel.startTime || !cur.closable) closeSelection.delete(pid);
+    if (!cur || cur.startTime !== sel.startTime || !cur.closable) {
+      closeSelection.delete(pid); pruned++;
+    }
   }
+  if (pruned && s.processesTruncated) {
+    toast('Some close-list selections were removed: only the first 512 processes ' +
+      'are listed on this busy machine, so those programs could not be re-verified.');
+  }
+  const signature = JSON.stringify([query, heavyOnly, rows.map(p =>
+    [p.pid, p.startTime, p.comm, p.cpuPercent, p.rssBytes, p.state,
+     p.closable, p.heavy, p.likelyGame, closeSelection.has(p.pid)])]);
+  if (signature === procSignature) { updateCloseListUi(); return; }
+  procSignature = signature;
   $('procCount').textContent =
     `${rows.length} shown · ${s.heavyCount} heavy · ${s.processCount} total`;
   $('procBody').innerHTML = rows.length ? rows.map(p => `
@@ -164,7 +312,8 @@ function renderProcesses(s) {
              aria-label="Add ${esc(p.comm)} (PID ${p.pid}) to the close list">`
         : '<span aria-hidden="true">—</span>'}</td>
       <td class="name"><strong>${esc(p.comm)}</strong>${p.heavy ? ' <span class="pill down">heavy</span>' : ''}
-        ${p.isSelf ? ' <span class="pill mine">GameBoostForge</span>' : ''}</td>
+        ${p.isSelf ? ' <span class="pill mine">GameBoostForge</span>' : ''}
+        ${p.likelyGame ? ' <span class="pill down">likely a game</span>' : ''}</td>
       <td>${p.pid}</td>
       <td>${p.cpuPercent == null ? 'measuring…' : esc(p.cpuPercent) + '%'}</td>
       <td>${esc(fmtBytes(p.rssBytes))}</td>
@@ -257,7 +406,98 @@ function tickSessionTimer() {
   }
 }
 
+/* ---------- Recovery banner ---------- */
+function renderRecovery(recovery) {
+  const banner = $('recoveryBanner');
+  if (!recovery) { banner.hidden = true; return; }
+  banner.hidden = false;
+  $('recoveryText').textContent =
+    'An earlier boost session did not finish restoring its previous values ' +
+    '(the app may have closed or crashed). Previous CPU governor: ' +
+    (recovery.previousGovernor || 'unchanged') + '; previous power profile: ' +
+    (recovery.previousProfile || 'unchanged') +
+    ((recovery.appliedTypes || []).length
+      ? '; changes recorded as applied: ' + recovery.appliedTypes.join(', ') : '') +
+    '. Restoring may ask for administrator approval.';
+}
+$('recoveryRestoreBtn').addEventListener('click', async () => {
+  $('recoveryRestoreBtn').disabled = true;
+  $('recoveryDismissBtn').disabled = true;
+  try {
+    const r = await api.recoveryRestore();
+    toast(r.ok ? 'Previous values were restored and verified.' : r.error);
+  } catch (e) { toast(String(e && e.message || e)); }
+  finally { $('recoveryRestoreBtn').disabled = false;
+    $('recoveryDismissBtn').disabled = false; refresh(true); }
+});
+$('recoveryDismissBtn').addEventListener('click', async () => {
+  $('recoveryDismissBtn').disabled = true;
+  $('recoveryRestoreBtn').disabled = true;
+  try {
+    const r = await api.recoveryDismiss();
+    toast(r.ok ? 'Recovery record dismissed. Current values were kept.' : r.error);
+  } catch (e) { toast(String(e && e.message || e)); }
+  finally { $('recoveryDismissBtn').disabled = false;
+    $('recoveryRestoreBtn').disabled = false; }
+  refresh(true);
+});
+
 /* ---------- Library ---------- */
+function renderLibrary(lib) {
+  $('libraryBody').innerHTML =
+    `<dl class="kv">
+       <dt>Folder</dt><dd>${esc(lib.root)}</dd>
+       <dt>Total size</dt><dd>${esc(fmtBytes(lib.totalBytes))}</dd>
+       <dt>Files / folders</dt><dd>${esc(lib.fileCount.toLocaleString('en-US'))} files · ${esc(lib.dirCount.toLocaleString('en-US'))} folders</dd>
+       <dt>Games listed</dt><dd>${esc((lib.games || []).length.toLocaleString('en-US'))} installed game(s) from library manifests</dd>
+       <dt>Executables</dt><dd>${esc(lib.executableCount.toLocaleString('en-US'))}</dd>
+       <dt>Symbolic links</dt><dd>${esc(lib.symlinkCount.toLocaleString('en-US'))} (counted, never followed)</dd>
+       ${lib.truncated ? '<dt>Completeness</dt><dd>Scan stopped at the safety cap; totals are a lower bound.</dd>' : ''}
+       ${lib.errorCount ? `<dt>Unreadable items</dt><dd>${esc(lib.errorCount)}</dd>` : ''}
+     </dl>` +
+    ((lib.games || []).length ? `<h3>Installed games (from manifests)</h3>
+      <div class="table-wrap"><table>
+      <thead><tr><th>Game</th><th>Size on disk</th><th>Install folder</th></tr></thead>
+      <tbody>${lib.games.slice(0, 100).map(g => `<tr><td class="name">${esc(g.name)}</td>
+        <td>${g.sizeOnDisk ? esc(fmtBytes(g.sizeOnDisk)) : 'not reported'}</td>
+        <td>${esc(g.installDir || '')}</td></tr>`).join('')}</tbody></table></div>` : '') +
+    `<h3>Largest top-level folders</h3>` +
+    (lib.children.length ? `<div class="table-wrap"><table>
+      <thead><tr><th>Folder</th><th>Size</th><th>Files</th><th>Subfolders</th></tr></thead>
+      <tbody>${lib.children.slice(0, 50).map(c => `<tr><td class="name">${esc(c.name)}</td>
+        <td>${esc(fmtBytes(c.bytes))}</td><td>${esc(c.files.toLocaleString('en-US'))}</td>
+        <td>${esc(c.dirs.toLocaleString('en-US'))}</td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="muted">This folder contains no files.</p>') +
+    (lib.extensions.length ? `<h3>Largest file types</h3><p class="muted">` +
+      lib.extensions.map(e => `${esc(e.ext)}: ${esc(fmtBytes(e.bytes))} (${esc(e.files.toLocaleString('en-US'))})`).join(' · ') +
+      `</p>` : '') +
+    `<p class="muted small">${esc(lib.note)}</p>`;
+}
+async function loadDetectedLibraries() {
+  try {
+    const found = await api.libraryDetect();
+    $('detectedLibraries').innerHTML = found.length
+      ? '<p class="muted small">Detected on this device (read-only scan):</p>' +
+        '<div class="row-gap wrap">' + found.map((d, i) =>
+          `<button class="btn ghost small detected-lib" data-path="${esc(d.path)}">${esc(d.label)} — ${esc(d.path)}</button>`
+        ).join('') + '</div>'
+      : '<p class="muted small">No known game library folder was detected in your home folder. Choose a folder manually below.</p>';
+    document.querySelectorAll('.detected-lib').forEach(btn =>
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        $('libraryBody').innerHTML = '<p class="muted">Scanning read-only…</p>';
+        try {
+          const r = await api.libraryScanDetected(btn.dataset.path);
+          if (!r.ok) $('libraryBody').innerHTML = `<p class="tool-result"><span class="error">${esc(r.error)}</span></p>`;
+          else { renderLibrary(r.library); toast('Library scan complete. Nothing was modified.'); }
+        } catch (e) {
+          $('libraryBody').innerHTML = `<p class="tool-result"><span class="error">${esc(e && e.message || e)}</span></p>`;
+        } finally { btn.disabled = false; }
+      }));
+  } catch {
+    $('detectedLibraries').innerHTML = '<p class="muted small">Library detection is unavailable; choose a folder manually.</p>';
+  }
+}
 $('libraryBtn').addEventListener('click', async () => {
   $('libraryBtn').disabled = true;
   $('libraryBody').innerHTML = '<p class="muted">Scanning read-only…</p>';
@@ -265,28 +505,7 @@ $('libraryBtn').addEventListener('click', async () => {
     const r = await api.libraryPickScan();
     if (r.canceled) { $('libraryBody').innerHTML = '<p class="muted">Folder selection cancelled. Nothing was scanned.</p>'; return; }
     if (!r.ok) { $('libraryBody').innerHTML = `<p class="tool-result"><span class="error">${esc(r.error)}</span></p>`; return; }
-    const lib = r.library;
-    $('libraryBody').innerHTML =
-      `<dl class="kv">
-         <dt>Folder</dt><dd>${esc(lib.root)}</dd>
-         <dt>Total size</dt><dd>${esc(fmtBytes(lib.totalBytes))}</dd>
-         <dt>Files / folders</dt><dd>${esc(lib.fileCount.toLocaleString('en-US'))} files · ${esc(lib.dirCount.toLocaleString('en-US'))} folders</dd>
-         <dt>Executables</dt><dd>${esc(lib.executableCount.toLocaleString('en-US'))}</dd>
-         <dt>Symbolic links</dt><dd>${esc(lib.symlinkCount.toLocaleString('en-US'))} (counted, never followed)</dd>
-         ${lib.truncated ? '<dt>Completeness</dt><dd>Scan stopped at the safety cap; totals are a lower bound.</dd>' : ''}
-         ${lib.errorCount ? `<dt>Unreadable items</dt><dd>${esc(lib.errorCount)}</dd>` : ''}
-       </dl>
-       <h3>Largest top-level folders</h3>` +
-      (lib.children.length ? `<div class="table-wrap"><table>
-        <thead><tr><th>Folder</th><th>Size</th><th>Files</th><th>Subfolders</th></tr></thead>
-        <tbody>${lib.children.slice(0, 50).map(c => `<tr><td class="name">${esc(c.name)}</td>
-          <td>${esc(fmtBytes(c.bytes))}</td><td>${esc(c.files.toLocaleString('en-US'))}</td>
-          <td>${esc(c.dirs.toLocaleString('en-US'))}</td></tr>`).join('')}</tbody></table></div>`
-        : '<p class="muted">This folder contains no files.</p>') +
-      (lib.extensions.length ? `<h3>Largest file types</h3><p class="muted">` +
-        lib.extensions.map(e => `${esc(e.ext)}: ${esc(fmtBytes(e.bytes))} (${esc(e.files.toLocaleString('en-US'))})`).join(' · ') +
-        `</p>` : '') +
-      `<p class="muted small">${esc(lib.note)}</p>`;
+    renderLibrary(r.library);
     toast('Library scan complete. Nothing was modified.');
   } catch (e) {
     $('libraryBody').innerHTML = `<p class="tool-result"><span class="error">${esc(e && e.message || e)}</span></p>`;
@@ -359,6 +578,7 @@ $('planConfirmBtn').addEventListener('click', async () => {
     } else {
       $('planResult').textContent = '';
       closeSelection.clear(); $('optClose').checked = false;
+      ignitePending = true;
       toast('Boost session active. Previous values restore when it ends.');
     }
   } catch (e) {
@@ -366,7 +586,8 @@ $('planConfirmBtn').addEventListener('click', async () => {
   } finally {
     $('previewBtn').disabled = false;
     $('cancelOperationBtn').hidden = true;
-    refresh(true);
+    await refresh(true);
+    if (ignitePending) { ignitePending = false; igniteBoost(); }
   }
 });
 $('endSessionBtn').addEventListener('click', async () => {
@@ -422,6 +643,7 @@ $('guideBody').innerHTML = (window.GAMEBOOSTFORGE_GUIDE || []).map(([title, body
 function applySettings(s) {
   settings = s;
   document.body.classList.toggle('reduced-motion', !!s.reducedMotion);
+  if (s.reducedMotion) stopSparks();
   $('optMotion').checked = !!s.reducedMotion;
   $('optHeavyOnly').checked = s.heavyOnly !== false;
   $('heavyOnlyToggle').checked = s.heavyOnly !== false;
@@ -456,12 +678,41 @@ $('pauseBtn').addEventListener('click', () => {
   if (!paused) refresh(true);
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) refresh(true);
+  if (document.hidden) {
+    stopSparks();
+    if (scoreFrame) { cancelAnimationFrame(scoreFrame); scoreFrame = null;
+      if (lastSnap) setScoreVisual(lastSnap.readiness.score); }
+  } else refresh(true);
+});
+window.addEventListener('pagehide', () => {
+  stopSparks();
+  if (scoreFrame) cancelAnimationFrame(scoreFrame);
+  scoreFrame = null;
+  clearTimeout(toastTimer); clearInterval(timer); clearInterval(tickTimer);
 });
 (async () => {
   try { applySettings(await api.settingsGet()); } catch {}
   showView('overview', false);
+  loadDetectedLibraries();
   await refresh(true);
   restartLoop();
   tickTimer = setInterval(tickSessionTimer, 1000);
 })();
+
+/* Back/close law (2026-12-17): report unsaved/running state to the
+   main process, which asks Stay/Exit before the window closes. */
+window.__arjCloseState = () => {
+  const details = [];
+  const sessionActive = !!(lastSnap && lastSnap.session && lastSnap.session.active) || !!sessionStartedAtMs;
+  if (sessionActive)
+    details.push('A boost session is active. If you exit, the previous governor and power profile are restored first, then the app closes. Programs closed for the session are not restarted.');
+  if (pendingPlanId || !$('planModal').hidden)
+    details.push('A previewed boost plan has not been started; exiting discards that preview and changes nothing.');
+  if (closeSelection.size > 0 && !sessionActive)
+    details.push('Programs selected for closing in a future boost session will be forgotten; nothing will be closed.');
+  if ($('optMotion').checked !== !!settings.reducedMotion ||
+      $('optHeavyOnly').checked !== !!settings.heavyOnly ||
+      Number($('interval').value) !== Number(settings.intervalMs))
+    details.push('Settings changes have not been saved.');
+  return { dirty: details.length > 0 && !sessionActive, running: sessionActive, detail: details.join(' ') };
+};

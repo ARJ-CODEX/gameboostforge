@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<canvas id="sparkCanvas" aria-hidden="true"></canvas>
 <header class="topbar">
   <button id="hamburger" class="icon-btn" aria-label="Open navigation menu" aria-expanded="false" aria-controls="drawer">☰</button>
   <button id="backBtn" class="btn ghost small" aria-label="Go back to the previous view" disabled>← Back</button>
@@ -36,9 +37,29 @@
 <div id="scrim" class="scrim" hidden></div>
 
 <main id="main" tabindex="-1">
+  <section id="recoveryBanner" class="panel recovery" hidden>
+    <h2>Interrupted boost session found</h2>
+    <p id="recoveryText" class="muted"></p>
+    <div class="row-gap wrap">
+      <button class="btn primary" id="recoveryRestoreBtn">Restore previous values now</button>
+      <button class="btn ghost" id="recoveryDismissBtn">Keep current values (dismiss)</button>
+    </div>
+  </section>
   <section id="view-overview" class="view">
     <div class="panel score-panel">
       <div class="score-ring" id="scoreRing" role="img" aria-label="Readiness score">
+        <svg class="score-svg" viewBox="0 0 168 168" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="scoreGradient" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#f6d27a"></stop>
+              <stop offset=".55" stop-color="#e8b33c"></stop>
+              <stop offset="1" stop-color="#ff4d55"></stop>
+            </linearGradient>
+          </defs>
+          <circle class="score-track" cx="84" cy="84" r="72"></circle>
+          <circle class="score-progress" id="scoreProgress" cx="84" cy="84" r="72"></circle>
+          <circle class="score-orbit" cx="84" cy="84" r="60"></circle>
+        </svg>
         <div class="score-num" id="scoreNum">–</div>
         <div class="score-of">/ 100</div>
       </div>
@@ -49,6 +70,7 @@
       </div>
     </div>
     <div class="cards" id="statCards"></div>
+    <div class="panel"><h2>Before you play</h2><div id="adviceBody"><p class="muted">Loading…</p></div></div>
     <div class="grid2">
       <div class="panel"><h2>Graphics</h2><div id="gpuBody"><p class="muted">Loading…</p></div></div>
       <div class="panel"><h2>Power &amp; tools</h2><div id="powerBody"><p class="muted">Loading…</p></div>
@@ -84,6 +106,7 @@
       <p class="muted small">Pick any folder you use for games. The scan is read-only: it counts files,
         folders, executables, and total size per top-level folder. Symbolic links are counted but
         never followed, and nothing is modified, moved, or deleted.</p>
+      <div id="detectedLibraries"><p class="muted small">Checking for known game library folders…</p></div>
       <div id="libraryBody"><p class="muted">No folder scanned yet.</p></div>
     </div>
   </section>
@@ -92,6 +115,7 @@
     <div class="panel" id="sessionPanel" hidden>
       <div class="panel-head"><h2>Boost session</h2><span class="pill boost-on" id="sessionState">Active</span></div>
       <div class="session-timer" id="sessionTimer" role="timer" aria-label="Session elapsed time">0:00</div>
+      <div class="boost-charge" aria-hidden="true"><i></i><span>BOOST ENERGY</span></div>
       <div id="sessionBody"></div>
       <div class="row-gap wrap">
         <button class="btn danger" id="endSessionBtn">End session &amp; restore previous values</button>
