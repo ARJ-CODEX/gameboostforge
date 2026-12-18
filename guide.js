@@ -21,7 +21,9 @@ window.GAMEBOOSTFORGE_GUIDE = [
    'detection uses lspci when installed, otherwise DRM device IDs from the system. Vulkan ' +
    'driver files and the presence of vulkaninfo/glxinfo are reported as installed-or-not; ' +
    'GameBoostForge does not run graphics benchmarks. Unknown values are labelled as not ' +
-   'reported instead of being guessed. The Before you play checklist adds practical warnings: ' +
+   'reported instead of being guessed. If CPU policies use different governors, the score ' +
+   'reports them as mixed and does not award full performance credit. CPU percentages ' +
+   'need at least half a second of sampling; until then they show as measuring. The Before you play checklist adds practical warnings: ' +
    'swap in use, running on battery, a hot thermal zone, little free disk space, many heavy ' +
    'programs, and power settings below performance. It is advice only and changes nothing.'],
   ['Heavy Processes and the close list',
@@ -84,7 +86,7 @@ window.GAMEBOOSTFORGE_GUIDE = [
    'Plan refused as stale: system state changed after preview; preview again and confirm the ' +
    'fresh plan.'],
   ['Platform notes',
-   'GameBoostForge 1.1.5 is a Linux desktop app for Ubuntu-style systems, delivered as an ' +
+   'GameBoostForge 1.1.6 is a Linux desktop app for Ubuntu-style systems, delivered as an ' +
    'AppImage and a .deb package. Both are unsigned; verify the SHA256SUMS file that ships with ' +
    'the release. Optional tools (lspci, glxinfo, vulkaninfo, cpupower, pkexec, ' +
    'powerprofilesctl) are detected when present and are never installed for you.'],

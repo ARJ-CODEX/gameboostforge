@@ -262,7 +262,11 @@ function createEngine(deps = {}) {
   /* ---------- processes ---------- */
   let prevProcs = new Map(), prevProcsAt = 0;
   const cmdlineCache = new Map(); // pid:startTime -> likelyGame (bounded)
-  async function listProcesses() {
+  async function listProcesses(opts = {}) {
+    // Peek calls (plan/start re-reads right after a snapshot) must not
+    // reset the CPU% baseline, or the next sample's window collapses and
+    // heavyCount / before-after scores turn into measurement noise.
+    const peek = !!(opts && opts.peek);
     const names = (await readDirNames('/proc')) || [];
     const pids = names.filter(n => /^\d+$/.test(n)).map(Number).slice(0, 4096);
     const at = now();
@@ -293,8 +297,10 @@ function createEngine(deps = {}) {
       }));
       for (const r of chunk) if (r) rows.push(r);
     }
-    prevProcs = new Map(rows.map(r => [r.pid, r]));
-    prevProcsAt = at;
+    if (!peek && (!prevProcsAt || elapsed >= 0.5)) {
+      prevProcs = new Map(rows.map(r => [r.pid, r]));
+      prevProcsAt = at;
+    }
     return rows;
   }
   async function ancestorPids(processes) {
@@ -349,7 +355,8 @@ function createEngine(deps = {}) {
     const readiness = core.readinessScore({ cpu, memory, load, gpus: gfx.gpus,
       vulkanIcdCount: gfx.vulkanIcdCount,
       tools: { glxinfo: !!t.glxinfo, vulkaninfo: !!t.vulkaninfo },
-      heavyCount: heavy.length, governor: power.governor, powerProfile: power.powerProfile });
+      heavyCount: heavy.length, governor: power.governor,
+      mixedGovernors: power.mixedGovernors || [], powerProfile: power.powerProfile });
     return { at: now(), hostname: deps.hostname || os.hostname(),
       cpu, memory, load, uptimeSec: core.parseUptime(uptimeText || ''),
       gpus: gfx.gpus, gpuSource: gfx.source, vulkanIcdCount: gfx.vulkanIcdCount,
@@ -360,7 +367,8 @@ function createEngine(deps = {}) {
       governorTruncated: !!power.governorTruncated,
       battery, thermalC, diskFreeBytes,
       advice: core.readinessAdvice({ memory, battery, thermalC, diskFreeBytes,
-        heavyCount: heavy.length, governor: power.governor, powerProfile: power.powerProfile }),
+        heavyCount: heavy.length, governor: power.governor,
+        mixedGovernors: power.mixedGovernors || [], powerProfile: power.powerProfile }),
       recovery: recoveryStatus(),
       availableGovernors: power.availableGovernors,
       powerProfile: power.powerProfile, availableProfiles: power.availableProfiles,
@@ -573,7 +581,7 @@ function createEngine(deps = {}) {
   }
   async function planBoostImpl(v) {
     const snap = await snapshot({ forcePower: true });
-    const processes = await listProcesses();
+    const processes = await listProcesses({ peek: true });
     const ancestors = await ancestorPids(processes);
     const t = tools();
     const plan = core.buildBoostPlan(v.options,
@@ -655,7 +663,7 @@ function createEngine(deps = {}) {
       }
       // Rebuild against fresh state; any drift invalidates the preview.
       const snap = await snapshot({ forcePower: true });
-      const processes = await listProcesses();
+      const processes = await listProcesses({ peek: true });
       const ancestors = await ancestorPids(processes);
       const t = tools();
       const fresh = core.buildBoostPlan(record.options,
@@ -977,7 +985,8 @@ function createEngine(deps = {}) {
       generatedAt: new Date(now()).toISOString(), hostname: snap.hostname,
       readiness: snap.readiness,
       system: { cpu: snap.cpu, memory: snap.memory, load: snap.load, gpus: snap.gpus,
-        governor: snap.governor, powerProfile: snap.powerProfile, tools: snap.tools,
+        governor: snap.governor, mixedGovernors: snap.mixedGovernors || [],
+        powerProfile: snap.powerProfile, tools: snap.tools,
         processCount: snap.processCount, heavyCount: snap.heavyCount },
       library: lastLibrary, session: sessionStatus(), audit: audit.slice(),
       note: 'Generated locally by GameBoostForge. Readiness is a headroom indicator, not a benchmark or frame-rate prediction. No data was sent over the network to create this report.' };

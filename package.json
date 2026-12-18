@@ -87,5 +87,5 @@
     "test": "node --test tests/*.test.mjs",
     "coverage": "node --experimental-test-coverage --test tests/*.test.mjs"
   },
-  "version": "1.1.5"
+  "version": "1.1.6"
 }

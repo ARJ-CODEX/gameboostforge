@@ -50,9 +50,9 @@ test('B18/B19 export mode and settings assign-on-success', () => {
   assert.match(m, /mode: 0o600/);
   assert.match(m, /assign only on success/);
 });
-test('version 1.1.5 consistent', () => {
-  assert.equal(JSON.parse(read('package.json')).version, '1.1.5');
-  assert.match(read('README.md'), /Version: 1\.1\.5/);
-  assert.match(read('GUIDE.md'), /Version: 1\.1\.5/);
-  assert.match(read('guide.js'), /GameBoostForge 1\.1\.5/);
+test('version 1.1.6 consistent (supersedes 1.1.5)', () => {
+  assert.equal(JSON.parse(read('package.json')).version, '1.1.6');
+  assert.match(read('README.md'), /Version: 1\.1\.6/);
+  assert.match(read('GUIDE.md'), /Version: 1\.1\.6/);
+  assert.match(read('guide.js'), /GameBoostForge 1\.1\.6/);
 });

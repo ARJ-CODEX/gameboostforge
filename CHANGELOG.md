@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.6 — December 19, 2026
+
+- Readiness score honesty fixes: mixed CPU governors no longer earn full
+  "performance" credit just because cpu0 is at performance; the score
+  detail, checklist, boost hint, and reports name every governor in use
+  and state that the governor step is refused on mixed policies.
+- CPU percentages require a sampling window of at least 0.5 seconds;
+  shorter re-reads report "measuring" instead of fake values, and
+  plan/start re-reads no longer reset the sampling baseline, so heavy
+  counts and before/after measurements stay meaningful.
+- An unreported CPU clock earns no clock points instead of the same
+  credit as a known low clock.
+- Native Linux AppImage and `.deb` rebuilt, unsigned, with SHA256SUMS.
+  Existing settings and user data are preserved.
+
 ## 1.1.5 — December 19, 2026
 
 - Protected close list expanded to desktop shells, panels, window managers,

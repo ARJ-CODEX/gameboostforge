@@ -255,6 +255,8 @@ function renderSnap(s) {
   $('powerBody').innerHTML =
     `<dl class="kv">
        <dt>CPU governor</dt><dd>${esc(s.governor || 'not reported')}` +
+       ((s.mixedGovernors || []).length > 1
+         ? ` <span class="muted">(mixed across CPU policies: ${s.mixedGovernors.map(esc).join(', ')})</span>` : '') +
        (s.availableGovernors.length ? ` <span class="muted">(available: ${s.availableGovernors.map(esc).join(', ')})</span>` : '') + `</dd>
        <dt>Power profile</dt><dd>${esc(s.powerProfile || 'not reported')}` +
        (s.availableProfiles.length ? ` <span class="muted">(available: ${s.availableProfiles.map(esc).join(', ')})</span>` : '') + `</dd>
@@ -278,7 +280,9 @@ function renderSnap(s) {
   $('sysLine').textContent =
     `Sampled ${new Date(s.at).toLocaleTimeString('en-US')} · readiness is a headroom indicator, not a benchmark.`;
   // Boost option hints reflect real availability.
-  $('governorHint').textContent = !s.tools.pkexec || !s.tools.cpupower
+  $('governorHint').textContent = (s.mixedGovernors || []).length > 1
+    ? `Unavailable: CPU governors are mixed (${s.mixedGovernors.join(', ')}). GameBoostForge will not flatten them into one value it cannot restore exactly, so the governor step will be refused.`
+    : !s.tools.pkexec || !s.tools.cpupower
     ? 'Unavailable: pkexec and cpupower are both required. The plan will be refused until they are installed.'
     : !s.governor ? 'Unavailable: the current governor could not be read, so it could not be restored later.'
     : s.governor === 'performance' ? 'Already set to performance.'

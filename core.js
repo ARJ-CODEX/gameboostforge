@@ -87,7 +87,10 @@ function parseProcStatus(text) {
     name: nameM ? cleanText(nameM[1], 128) : null };
 }
 function cpuPercent(prev, cur, elapsedSec, clkTck = 100) {
-  if (!prev || !cur || !(elapsedSec > 0) || cur.startTime !== prev.startTime) return null;
+  // Minimum sampling window: below 0.5s a single scheduler tick (1 jiffy)
+  // would read as hundreds or thousands of percent, which is measurement
+  // noise, not load. Report "measuring" (null) instead of a fake value.
+  if (!prev || !cur || !(elapsedSec >= 0.5) || cur.startTime !== prev.startTime) return null;
   const delta = cur.jiffies - prev.jiffies;
   if (delta < 0) return null;
   // 100% = one fully busy logical core, matching common process monitors.
@@ -213,7 +216,8 @@ function readinessScore(input) {
   let cpuPts = cores >= 16 ? 17 : cores >= 12 ? 15 : cores >= 8 ? 13 : cores >= 6 ? 11 :
     cores >= 4 ? 8 : cores >= 2 ? 5 : cores >= 1 ? 2 : 0;
   if (cpu.mhz >= 4000) cpuPts += 8; else if (cpu.mhz >= 3000) cpuPts += 6;
-  else if (cpu.mhz >= 2000) cpuPts += 4; else if (cpu.mhz) cpuPts += 2; else cpuPts += 2;
+  else if (cpu.mhz >= 2000) cpuPts += 4; else if (cpu.mhz) cpuPts += 2;
+  // Unknown clock earns no clock points: never guess a value not reported.
   add('cpu', 'Processor', cpuPts, 25,
     `${cpu.model || 'Unknown CPU'} · ${cores || '?'} logical core(s)` +
     (cpu.mhz ? ` · reported ${cpu.mhz} MHz` : ' · clock not reported'));
@@ -244,7 +248,15 @@ function readinessScore(input) {
     `Load average ${Number(load.one || 0).toFixed(2)} over ${cores || '?'} core(s) · ${heavy} heavy process(es) running`);
 
   let powerPts = 0; const powerNotes = [];
-  if (i.governor === 'performance') { powerPts += 6; powerNotes.push('CPU governor: performance'); }
+  const mixedGovernors = [...new Set((Array.isArray(i.mixedGovernors) ? i.mixedGovernors : [])
+    .map(g => cleanGovernor(g)).filter(Boolean))];
+  if (mixedGovernors.length > 1) {
+    // Mixed policies are not "performance" just because cpu0 is: partial
+    // credit only, and the detail names every governor actually in use.
+    powerPts += 2;
+    powerNotes.push(`CPU governors are mixed (${mixedGovernors.join(', ')}); not all policies are at performance`);
+  }
+  else if (i.governor === 'performance') { powerPts += 6; powerNotes.push('CPU governor: performance'); }
   else if (i.governor) { powerPts += 2; powerNotes.push(`CPU governor: ${i.governor}`); }
   else powerNotes.push('CPU governor not reported');
   if (i.powerProfile === 'performance') { powerPts += 4; powerNotes.push('power profile: performance'); }
@@ -484,7 +496,10 @@ function buildReportText(report) {
     lines.push(`Memory: ${formatBytes(r.system.memory ? r.system.memory.totalBytes : 0)} total, ` +
       `${formatBytes(r.system.memory ? r.system.memory.availableBytes : 0)} available`);
     lines.push(`Graphics: ${(r.system.gpus || []).map(g => g.name).join('; ') || 'none identified'}`);
-    lines.push(`Governor: ${r.system.governor || 'not reported'} · Power profile: ${r.system.powerProfile || 'not reported'}`, '');
+    lines.push(`Governor: ${r.system.governor || 'not reported'}` +
+      ((r.system.mixedGovernors || []).length > 1
+        ? ` (mixed across CPU policies: ${r.system.mixedGovernors.join(', ')})` : '') +
+      ` · Power profile: ${r.system.powerProfile || 'not reported'}`, '');
   }
   if (r.library) {
     lines.push(`Game library: ${r.library.root} — ${formatBytes(r.library.totalBytes)}, ` +
@@ -583,7 +598,14 @@ function readinessAdvice(input) {
       detail: `${i.heavyCount} heavy processes are using CPU or memory. ` +
         'Review Heavy Processes and add only programs you recognise to the close list.' });
   }
-  if (i.governor && i.governor !== 'performance') {
+  const mixedGovernors = [...new Set((Array.isArray(i.mixedGovernors) ? i.mixedGovernors : [])
+    .map(g => cleanGovernor(g)).filter(Boolean))];
+  if (mixedGovernors.length > 1) {
+    out.push({ level: 'info', title: 'CPU governors are mixed',
+      detail: `Different CPU policies use different governors (${mixedGovernors.join(', ')}). ` +
+        'GameBoostForge will not flatten them into one value it cannot restore exactly, ' +
+        'so the governor step is refused; the power profile and close list still work.' });
+  } else if (i.governor && i.governor !== 'performance') {
     out.push({ level: 'info', title: 'Power settings are not at performance',
       detail: `CPU governor is "${i.governor}"` +
         (i.powerProfile ? ` and the power profile is "${i.powerProfile}"` : '') +

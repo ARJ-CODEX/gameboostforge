@@ -1,3 +1,21 @@
+# GameBoostForge 1.1.6 — Release Notes
+
+Release date: December 19, 2026
+Owner and author: A.R.J
+
+Readiness score honesty release: mixed CPU governors are scored and
+reported as mixed instead of full performance, CPU percentages require
+a real sampling window so heavy counts and before/after measurements
+are not measurement noise, and an unreported CPU clock earns no clock
+points.
+
+Assets: `GameBoostForge-1.1.6-linux-x86_64.AppImage`,
+`GameBoostForge-1.1.6-linux-amd64.deb`, and `SHA256SUMS`. Builds are
+**unsigned**; verify the checksums before running. Existing settings
+and user data are preserved.
+
+---
+
 # GameBoostForge 1.1.5 — Release Notes
 
 Release date: December 19, 2026

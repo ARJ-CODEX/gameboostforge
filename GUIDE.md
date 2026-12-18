@@ -1,6 +1,6 @@
 # GameBoostForge Guide
 
-Owner: A.R.J · Brand: FORGE · Version: 1.1.5
+Owner: A.R.J · Brand: FORGE · Version: 1.1.6
 
 This guide is also available inside the app (hamburger menu → Guide).
 
@@ -22,7 +22,10 @@ component bars explain exactly where points come from. Graphics
 detection uses lspci when installed, otherwise DRM device IDs from the system. Vulkan
 driver files and the presence of vulkaninfo/glxinfo are reported as installed-or-not;
 GameBoostForge does not run graphics benchmarks. Unknown values are labelled as not
-reported instead of being guessed.
+reported instead of being guessed. If CPU policies use different
+governors, the score reports them as mixed and does not award full performance
+credit. CPU percentages need at least half a second of sampling; until then they
+show as measuring.
 
 The **Before you play** checklist adds practical warnings the score alone cannot show:
 swap in use (memory pressure), running on battery, a hot thermal zone, little free disk
@@ -115,7 +118,7 @@ and the audit log live in the app data folder with owner-only permissions.
 
 ## Platform notes
 
-GameBoostForge 1.1.5 is a Linux desktop app for Ubuntu-style systems, delivered as an
+GameBoostForge 1.1.6 is a Linux desktop app for Ubuntu-style systems, delivered as an
 AppImage and a .deb package. Both are unsigned; verify the SHA256SUMS file that ships with
 the release. Optional tools (lspci, glxinfo, vulkaninfo, cpupower, pkexec,
 powerprofilesctl) are detected when present and are never installed for you.
