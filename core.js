@@ -46,12 +46,12 @@ function parseMemInfo(text) {
   const available = kv.MemAvailable != null ? kv.MemAvailable : (kv.MemFree || 0);
   return { totalBytes: total, availableBytes: available, freeBytes: kv.MemFree || 0,
     swapTotalBytes: kv.SwapTotal || 0, swapFreeBytes: kv.SwapFree || 0,
-    usedPercent: total ? Math.round((1 - available / total) * 1000) / 10 : 0 };
+    usedPercent: total ? clamp(Math.round((1 - available / total) * 1000) / 10, 0, 100) : 0 };
 }
 function parseLoadAvg(text) {
   const p = String(text || '').trim().split(/\s+/).map(Number);
-  return { one: Number.isFinite(p[0]) ? p[0] : 0, five: Number.isFinite(p[1]) ? p[1] : 0,
-    fifteen: Number.isFinite(p[2]) ? p[2] : 0 };
+  const nn = v => Number.isFinite(v) && v > 0 ? v : 0;
+  return { one: nn(p[0]), five: nn(p[1]), fifteen: nn(p[2]) };
 }
 function parseUptime(text) {
   const v = Number(String(text || '').trim().split(/\s+/)[0]);
@@ -151,11 +151,22 @@ const CRITICAL_COMMS = new Set([
   'systemd-networkd', 'accounts-daemon', 'udisksd', 'upowerd', 'wpa_supplicant',
   'ModemManager', 'bluetoothd', 'cupsd', 'avahi-daemon', 'gameboostforge',
   'GameBoostForge', 'electron',
+  // Desktop shells, panels, window managers, session managers, polkit agents
+  'plasmashell', 'xfce4-panel', 'cinnamon', 'sway', 'Hyprland', 'mutter',
+  'kwin', 'kwin_wayland', 'kwin_x11', 'weston', 'labwc', 'wayfire', 'river',
+  'dwm', 'i3', 'bspwm', 'awesome', 'openbox', 'fluxbox', 'enlightenment',
+  'lxqt-panel', 'mate-panel', 'budgie-panel', 'gala', 'gnome-session',
+  'cinnamon-sessio', 'xfce4-session', 'lxsession', 'mate-session',
+  'startplasma-way', 'startplasma-x11', 'polkit-gnome-au', 'polkit-kde-auth',
+  'lxqt-session', 'budgie-wm', 'pantheon', 'wingpanel', 'docky', 'plank',
+  'gnome-session-b', 'gamescope', 'cosmic-comp', 'niri', 'ksmserver', 'cage',
+  'xdg-desktop-por', 'gnome-keyring-d', 'cosmic-session', 'startlxqt',
 ]);
 function isCriticalComm(comm) {
   const c = String(comm || '');
   return CRITICAL_COMMS.has(c) || /^systemd-/.test(c) || /^\[.*\]$/.test(c) ||
-    /^kworker\//.test(c) || /^migration\//.test(c);
+    /^kworker\//.test(c) || /^migration\//.test(c) ||
+    /^polkit-.*agent/.test(c) || /-session$/.test(c) || /^(kwin|mutter)/.test(c);
 }
 /* Returns null when the process may be offered for closing, otherwise the
    exact human-readable reason it is protected. Fail-closed on every doubt. */
@@ -173,6 +184,9 @@ function closableReason(proc, ctx) {
   if (proc.state === 'Z') return 'Already finished (zombie); nothing to close.';
   if (proc.state === 'D') return 'Waiting on uninterruptible I/O; closing is not offered.';
   if (!Number.isFinite(proc.startTime)) return 'Start time could not be verified (protected).';
+  if (!proc.comm) return 'Process name could not be verified (protected).';
+  if (!['R','S','I','T','t','W','K'].includes(proc.state)) return 'Process state could not be verified (protected).';
+  if (c.selfPid == null || !Array.isArray(c.ancestorPids)) return 'Safety context unavailable (protected).';
   return null;
 }
 function rankHeavy(processes, limit = 30) {
@@ -257,7 +271,9 @@ function validateBoostOptions(input) {
     if (!Number.isInteger(pid) || pid <= 2 || !Number.isFinite(startTime) || startTime < 0) {
       return { ok: false, error: 'Close list contains an invalid process reference.' };
     }
-    if (!close.some(c => c.pid === pid)) close.push({ pid, startTime });
+    const dup = close.find(c => c.pid === pid);
+    if (dup && dup.startTime !== startTime) return { ok: false, error: 'Close list contains conflicting identities for one process.' };
+    if (!dup) close.push({ pid, startTime });
   }
   if ((o.close || []).length > 64) return { ok: false, error: 'Close at most 64 processes in one session.' };
   const auto = Number(o.autoRestoreMinutes == null ? 0 : o.autoRestoreMinutes);
@@ -291,7 +307,7 @@ function buildBoostPlan(options, state, processes, ctx) {
     if (!tools.pkexec) errors.push('CPU governor: pkexec is not installed, so administrator approval cannot be requested. Nothing was changed.');
     if (!tools.cpupower) errors.push('CPU governor: cpupower is not installed. Nothing was changed.');
     if (!previous.governor) errors.push('CPU governor: the current governor could not be read, so it could not be restored later. Refusing to change it.');
-    if (available.length && !available.includes('performance')) {
+    if (!available.includes('performance')) {
       errors.push(`CPU governor: "performance" is not in the available governors (${available.join(', ')}).`);
     }
     if (!errors.length) {
@@ -312,7 +328,7 @@ function buildBoostPlan(options, state, processes, ctx) {
     const available = Array.isArray(state && state.availableProfiles) ? state.availableProfiles : [];
     if (!tools.powerprofilesctl) errors.push('Power profile: powerprofilesctl is not installed. Nothing was changed.');
     if (!previous.powerProfile) errors.push('Power profile: the current profile could not be read, so it could not be restored later. Refusing to change it.');
-    if (available.length && !available.includes('performance')) {
+    if (!available.includes('performance')) {
       errors.push(`Power profile: "performance" is not offered on this device (${available.join(', ')}).`);
     }
     if (!errors.length) {
@@ -370,7 +386,8 @@ function buildBoostPlan(options, state, processes, ctx) {
   return { ok: true, errors: [], warnings, steps, restoreSteps, previous, closeList,
     autoRestoreMinutes: options.autoRestoreMinutes || 0,
     fingerprint: JSON.stringify({ previous, closeList: closeList.map(c => [c.pid, c.startTime]),
-      steps: steps.map(s => s.display), restore: restoreSteps.map(s => s.display) }) };
+      steps: steps.map(s => s.display), restore: restoreSteps.map(s => s.display),
+      autoRestoreMinutes: options.autoRestoreMinutes || 0 }) };
 }
 
 /* ---------- Library scan helpers ---------- */
@@ -404,7 +421,7 @@ function finalizeLibraryScan(raw) {
   const extensions = Object.entries(r.extensions || {})
     .map(([ext, v]) => ({ ext, files: v.files, bytes: v.bytes }))
     .sort((a, b) => b.bytes - a.bytes).slice(0, 20);
-  return { root: cleanText(r.root, 1024), scannedAt: r.scannedAt || null,
+  return { root: String(r.root || '').replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 4096), scannedAt: r.scannedAt || null,
     totalBytes: r.totalBytes || 0, fileCount: r.fileCount || 0, dirCount: r.dirCount || 0,
     symlinkCount: r.symlinkCount || 0, executableCount: r.executableCount || 0,
     errorCount: r.errorCount || 0, truncated: !!r.truncated,
@@ -548,11 +565,11 @@ function readinessAdvice(input) {
         (i.battery.capacity != null ? ` at ${i.battery.capacity}%` : '') +
         '. Performance settings drain it quickly and many laptops limit power on battery; plug in for a long session.' });
   }
-  if (i.thermalC != null && i.thermalC >= 85) {
+  if (Number.isFinite(i.thermalC) && i.thermalC >= 85) {
     out.push({ level: 'warn', title: 'System is hot',
       detail: `The hottest reported thermal zone is ${Math.round(i.thermalC)} °C. ` +
         'Heat can make the processor slow itself down; check vents and airflow before a long session.' });
-  } else if (i.thermalC != null) {
+  } else if (Number.isFinite(i.thermalC)) {
     out.push({ level: 'ok', title: 'Temperature looks normal',
       detail: `Hottest reported thermal zone: ${Math.round(i.thermalC)} °C.` });
   }

@@ -4,15 +4,16 @@
 const $ = id => document.getElementById(id);
 const api = window.gameBoostForge;
 let settings = { intervalMs: 3000, reducedMotion: false, heavyOnly: true };
-let timer = null, tickTimer = null, paused = false, busy = false;
+let timer = null, tickTimer = null, paused = false, busy = false, refreshQueued = false, activeOps = 0, libraryBusy = false, prevCloseCount = 0;
 let lastSnap = null, currentView = 'overview';
 const viewStack = [];
 const closeSelection = new Map(); // pid -> {pid, startTime, comm}
 let pendingPlanId = null;
 let sessionStartedAtMs = null;
 let displayedScore = 0, scoreFrame = null, sparkFrame = null, sparkTimer = null;
+let igniteTimer = null;
 let adviceSignature = '', componentsSignature = '', cardsSignature = '', ignitePending = false;
-let procSignature = '';
+let procSignature = '', gpuSignature = '', powerSignature = '', sessionSignature = '';
 const SCORE_CIRCUMFERENCE = 452.389;
 const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 function motionReduced() { return !!settings.reducedMotion || motionQuery.matches; }
@@ -103,7 +104,8 @@ function igniteBoost() {
   void panel.offsetWidth;
   if (!motionReduced()) panel.classList.add('boost-igniting');
   sparkBurst(panel);
-  setTimeout(() => panel.classList.remove('boost-igniting'), 950);
+  clearTimeout(igniteTimer);
+  igniteTimer = setTimeout(() => panel.classList.remove('boost-igniting'), 950);
 }
 
 function esc(s) {
@@ -148,7 +150,9 @@ function openDrawer() {
   if (active) active.focus();
 }
 function closeDrawer() {
+  const hadFocus = $('drawer').contains(document.activeElement);
   $('drawer').hidden = true; $('scrim').hidden = true;
+  if (hadFocus) $('hamburger').focus();
   $('hamburger').setAttribute('aria-expanded', 'false');
 }
 $('hamburger').addEventListener('click', () => $('drawer').hidden ? openDrawer() : closeDrawer());
@@ -164,6 +168,19 @@ document.querySelectorAll('[data-goto]').forEach(b =>
   b.addEventListener('click', () => showView(b.dataset.goto)));
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { closeDrawer(); if (!$('planModal').hidden) cancelPlan(); }
+  if (e.key === 'Tab') {
+    const trap = !$('planModal').hidden ? $('planModal')
+      : !$('drawer').hidden ? $('drawer') : null;
+    if (trap) {
+      const items = [...trap.querySelectorAll('button:not([disabled]),input:not([disabled]),select,a[href]')]
+        .filter(el => el.offsetParent !== null);
+      if (items.length) {
+        const first = items[0], last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    }
+  }
 });
 
 /* ---------- Rendering ---------- */
@@ -178,12 +195,14 @@ function applyBarScales(container) {
   // CSP blocks inline style attributes; CSSOM assignment is the safe path
   // and lets the transform transition ease from scaleX(0).
   container.querySelectorAll('.bar>i[data-scale]').forEach(el => {
-    requestAnimationFrame(() => {
-      el.style.transform = `scaleX(${Number(el.dataset.scale) || 0})`;
-    });
+    el.style.transform = `scaleX(${Number(el.dataset.scale) || 0})`;
   });
 }
 function renderSnap(s) {
+  if (!s || s.ok === false || !s.readiness || !s.cpu || !s.memory) {
+    $('sysLine').textContent = 'Sampling failed: ' + ((s && s.error) || 'unexpected response');
+    return;
+  }
   lastSnap = s;
   $('subtitle').textContent = `${s.hostname} · readiness and reversible boost`;
   const r = s.readiness;
@@ -275,12 +294,14 @@ function renderSnap(s) {
 function renderProcesses(s) {
   const query = $('procSearch').value.trim().toLowerCase();
   const heavyOnly = $('heavyOnlyToggle').checked;
-  let rows = heavyOnly ? s.processes.filter(p => p.heavy) : s.processes;
+  let rows = heavyOnly ? s.processes.filter(p => p.heavy)
+    : s.allProcesses.slice().sort((a, b) => (b.cpuPercent || 0) - (a.cpuPercent || 0) ||
+        b.rssBytes - a.rssBytes).slice(0, 200);
   if (!heavyOnly && query) {
     rows = s.allProcesses.filter(p =>
       p.comm.toLowerCase().includes(query) || String(p.pid) === query)
       .sort((a, b) => (b.cpuPercent || 0) - (a.cpuPercent || 0) || b.rssBytes - a.rssBytes)
-      .slice(0, 60);
+      .slice(0, 200);
   } else if (query) {
     rows = rows.filter(p => p.comm.toLowerCase().includes(query) || String(p.pid) === query);
   }
@@ -297,11 +318,14 @@ function renderProcesses(s) {
     toast('Some close-list selections were removed: only the first 512 processes ' +
       'are listed on this busy machine, so those programs could not be re-verified.');
   }
-  const signature = JSON.stringify([query, heavyOnly, rows.map(p =>
+  const signature = JSON.stringify([query, heavyOnly, s.heavyCount, s.processCount, rows.map(p =>
     [p.pid, p.startTime, p.comm, p.cpuPercent, p.rssBytes, p.state,
      p.closable, p.heavy, p.likelyGame, closeSelection.has(p.pid)])]);
   if (signature === procSignature) { updateCloseListUi(); return; }
   procSignature = signature;
+  const activeBox = document.activeElement && document.activeElement.classList &&
+    document.activeElement.classList.contains('close-check')
+    ? document.activeElement.dataset.pid : null;
   $('procCount').textContent =
     `${rows.length} shown · ${s.heavyCount} heavy · ${s.processCount} total`;
   $('procBody').innerHTML = rows.length ? rows.map(p => `
@@ -322,6 +346,10 @@ function renderProcesses(s) {
         : `<span class="protected">${esc(p.protectedReason || 'protected')}</span>`}</td>
     </tr>`).join('')
     : '<tr><td colspan="7" class="muted">No processes match. Heavy means at least 25% of one core or 1 GB of memory.</td></tr>';
+  if (activeBox) {
+    const restore = document.querySelector(`.close-check[data-pid="${activeBox}"]`);
+    if (restore) restore.focus({ preventScroll: true });
+  }
   document.querySelectorAll('.close-check').forEach(box =>
     box.addEventListener('change', () => {
       const pid = Number(box.dataset.pid);
@@ -339,7 +367,9 @@ function updateCloseListUi() {
     ? `${[...closeSelection.values()].map(c => `${c.comm} (${c.pid})`).join(', ')}. ` +
       'SIGTERM only, after exact preview. Unsaved work may be lost.'
     : 'Select programs in Heavy Processes first.';
-  if (n) $('optClose').checked = true;
+  if (n > prevCloseCount) $('optClose').checked = true;
+  if (n === 0) $('optClose').checked = false;
+  prevCloseCount = n;
 }
 $('procSearch').addEventListener('input', () => { if (lastSnap) renderProcesses(lastSnap); });
 $('heavyOnlyToggle').addEventListener('change', () => { if (lastSnap) renderProcesses(lastSnap); });
@@ -365,6 +395,7 @@ function renderSession(session) {
       ? 'Boost session: restore failed — retry ending it' : 'Boost session active';
     badge.className = 'pill boost-on';
     $('sessionPanel').hidden = false;
+    $('lastSessionPanel').hidden = true;
     $('planPanel').hidden = true;
     $('sessionState').textContent = session.state === 'restore-failed' ? 'Restore failed' : 'Active';
     sessionStartedAtMs = Date.now() - session.elapsedSec * 1000;
@@ -383,6 +414,7 @@ function renderSession(session) {
     $('sessionPanel').hidden = true;
     $('planPanel').hidden = false;
     sessionStartedAtMs = null;
+    if (!(session && session.state === 'completed')) $('lastSessionPanel').hidden = true;
     if (session && session.state === 'completed') {
       $('lastSessionPanel').hidden = false;
       const d = session.diff || {};
@@ -484,6 +516,7 @@ async function loadDetectedLibraries() {
       : '<p class="muted small">No known game library folder was detected in your home folder. Choose a folder manually below.</p>';
     document.querySelectorAll('.detected-lib').forEach(btn =>
       btn.addEventListener('click', async () => {
+        if (libraryBusy) return; libraryBusy = true; activeOps++;
         btn.disabled = true;
         $('libraryBody').innerHTML = '<p class="muted">Scanning read-only…</p>';
         try {
@@ -492,13 +525,14 @@ async function loadDetectedLibraries() {
           else { renderLibrary(r.library); toast('Library scan complete. Nothing was modified.'); }
         } catch (e) {
           $('libraryBody').innerHTML = `<p class="tool-result"><span class="error">${esc(e && e.message || e)}</span></p>`;
-        } finally { btn.disabled = false; }
+        } finally { libraryBusy = false; activeOps--; btn.disabled = false; }
       }));
   } catch {
     $('detectedLibraries').innerHTML = '<p class="muted small">Library detection is unavailable; choose a folder manually.</p>';
   }
 }
 $('libraryBtn').addEventListener('click', async () => {
+  if (libraryBusy) return; libraryBusy = true; activeOps++;
   $('libraryBtn').disabled = true;
   $('libraryBody').innerHTML = '<p class="muted">Scanning read-only…</p>';
   try {
@@ -509,7 +543,7 @@ $('libraryBtn').addEventListener('click', async () => {
     toast('Library scan complete. Nothing was modified.');
   } catch (e) {
     $('libraryBody').innerHTML = `<p class="tool-result"><span class="error">${esc(e && e.message || e)}</span></p>`;
-  } finally { $('libraryBtn').disabled = false; }
+  } finally { libraryBusy = false; activeOps--; $('libraryBtn').disabled = false; }
 });
 
 /* ---------- Boost plan / confirm / end ---------- */
@@ -559,7 +593,9 @@ $('planConfirmCheck').addEventListener('change', () => {
 });
 async function cancelPlan() {
   $('planModal').hidden = true;
-  if (pendingPlanId) { try { await api.boostCancelPlan(pendingPlanId); } catch {} pendingPlanId = null; }
+  const id = pendingPlanId; pendingPlanId = null;
+  if (id) { try { await api.boostCancelPlan(id); } catch {} }
+  $('previewBtn').focus();
   toast('Plan cancelled. Nothing was changed.');
 }
 $('planCancelBtn').addEventListener('click', cancelPlan);
@@ -567,8 +603,10 @@ $('planConfirmBtn').addEventListener('click', async () => {
   if (!pendingPlanId) return;
   const planId = pendingPlanId; pendingPlanId = null;
   $('planModal').hidden = true;
+  activeOps++;
   $('previewBtn').disabled = true;
   $('cancelOperationBtn').hidden = false;
+  $('sessionPanel').hidden = false;
   $('planResult').textContent = 'Starting session… administrator approval may be requested.';
   try {
     const r = await api.boostStart(planId);
@@ -584,10 +622,11 @@ $('planConfirmBtn').addEventListener('click', async () => {
   } catch (e) {
     $('planResult').innerHTML = `<span class="error">${esc(e && e.message || e)}</span>`;
   } finally {
+    activeOps--;
     $('previewBtn').disabled = false;
     $('cancelOperationBtn').hidden = true;
     await refresh(true);
-    if (ignitePending) { ignitePending = false; igniteBoost(); }
+    if (ignitePending) { ignitePending = false; if (currentView === 'boost' && !$('sessionPanel').hidden) igniteBoost(); }
   }
 });
 $('endSessionBtn').addEventListener('click', async () => {
@@ -660,11 +699,12 @@ $('saveSettings').addEventListener('click', async () => {
   } catch (e) { $('settingsMsg').textContent = String(e && e.message || e); }
 });
 async function refresh(force) {
-  if (busy || document.hidden || (paused && !force)) return; // no sampling CPU while hidden
+  if (document.hidden || (paused && !force)) return;
+  if (busy) { if (force) refreshQueued = true; return; }
   busy = true;
   try { renderSnap(await api.snapshot()); }
   catch (e) { $('sysLine').textContent = 'Sampling failed: ' + String(e && e.message || e); }
-  finally { busy = false; }
+  finally { busy = false; if (refreshQueued) { refreshQueued = false; refresh(true); } }
 }
 function restartLoop() {
   clearInterval(timer);
@@ -682,13 +722,13 @@ document.addEventListener('visibilitychange', () => {
     stopSparks();
     if (scoreFrame) { cancelAnimationFrame(scoreFrame); scoreFrame = null;
       if (lastSnap) setScoreVisual(lastSnap.readiness.score); }
-  } else refresh(true);
+  } else refresh(false);
 });
 window.addEventListener('pagehide', () => {
   stopSparks();
   if (scoreFrame) cancelAnimationFrame(scoreFrame);
   scoreFrame = null;
-  clearTimeout(toastTimer); clearInterval(timer); clearInterval(tickTimer);
+  clearTimeout(toastTimer); clearTimeout(igniteTimer); clearInterval(timer); clearInterval(tickTimer);
 });
 (async () => {
   try { applySettings(await api.settingsGet()); } catch {}
@@ -706,6 +746,7 @@ window.__arjCloseState = () => {
   const sessionActive = !!(lastSnap && lastSnap.session && lastSnap.session.active) || !!sessionStartedAtMs;
   if (sessionActive)
     details.push('A boost session is active. If you exit, the previous governor and power profile are restored first, then the app closes. Programs closed for the session are not restarted.');
+  if (activeOps > 0) details.push('An operation is still running; exiting may interrupt it.');
   if (pendingPlanId || !$('planModal').hidden)
     details.push('A previewed boost plan has not been started; exiting discards that preview and changes nothing.');
   if (closeSelection.size > 0 && !sessionActive)
@@ -714,5 +755,5 @@ window.__arjCloseState = () => {
       $('optHeavyOnly').checked !== !!settings.heavyOnly ||
       Number($('interval').value) !== Number(settings.intervalMs))
     details.push('Settings changes have not been saved.');
-  return { dirty: details.length > 0 && !sessionActive, running: sessionActive, detail: details.join(' ') };
+  return { dirty: details.length > 0 && !sessionActive && activeOps === 0, running: sessionActive || activeOps > 0, detail: details.join(' ') };
 };

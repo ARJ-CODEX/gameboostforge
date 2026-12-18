@@ -14,6 +14,8 @@ const path = require('path');
 const { spawn } = require('child_process');
 const core = require('./core');
 const crypto = require('crypto');
+const { StringDecoder } = require('string_decoder');
+const APP_VERSION = require('./package.json').version;
 
 const OUTPUT_CAP = 2_000_000;
 const TOOL_DIRS = ['/usr/bin', '/usr/local/bin', '/bin', '/usr/sbin', '/sbin'];
@@ -115,8 +117,9 @@ function createEngine(deps = {}) {
         if (done) return;
         timedOut = true; terminate();
       }, timeoutMs);
-      child.stdout.on('data', d => { if (out.length < OUTPUT_CAP) out += String(d).slice(0, OUTPUT_CAP - out.length); });
-      child.stderr.on('data', d => { if (err.length < 100_000) err += String(d).slice(0, 100_000 - err.length); });
+      const outDec = new StringDecoder('utf8'), errDec = new StringDecoder('utf8');
+      child.stdout.on('data', d => { if (out.length < OUTPUT_CAP) out += outDec.write(d).slice(0, OUTPUT_CAP - out.length); });
+      child.stderr.on('data', d => { if (err.length < 100_000) err += errDec.write(d).slice(0, 100_000 - err.length); });
       child.on('error', e => finish(-1, String(e && e.message || e)));
       child.on('exit', code => finish(code == null ? -1 : code));
       child.on('close', code => finish(code == null ? -1 : code));
@@ -321,8 +324,12 @@ function createEngine(deps = {}) {
   let snapshotInFlight = null;
   function snapshot(opts = {}) {
     if (snapshotInFlight && !opts.forcePower) return snapshotInFlight;
-    const p = snapshotImpl(opts).finally(() => { if (snapshotInFlight === p) snapshotInFlight = null; });
-    if (!opts.forcePower) snapshotInFlight = p;
+    // Forced snapshot (e.g. after restore) waits for any in-flight sample,
+    // then takes a fresh one instead of returning pre-restore data.
+    const base = snapshotInFlight ? snapshotInFlight.catch(() => null) : Promise.resolve();
+    const p = base.then(() => snapshotImpl(opts))
+      .finally(() => { if (snapshotInFlight === p) snapshotInFlight = null; });
+    snapshotInFlight = p;
     return p;
   }
   async function snapshotImpl(opts = {}) {
@@ -360,7 +367,8 @@ function createEngine(deps = {}) {
       processCount: decorated.length, heavyCount: heavy.length,
       processes: core.rankHeavy(decorated, 60),
       processesTruncated: decorated.length > 512,
-      allProcesses: decorated.slice().sort((a, b) => a.pid - b.pid).slice(0, 512),
+      allProcesses: decorated.slice().sort((a, b) => (b.heavy - a.heavy) ||
+        (b.cpuPercent || 0) - (a.cpuPercent || 0) || (b.rssBytes || 0) - (a.rssBytes || 0) || b.pid - a.pid).slice(0, 512),
       readiness, session: sessionStatus() };
   }
   function resourceOf(snap) {
@@ -420,6 +428,11 @@ function createEngine(deps = {}) {
         const full = dir === '/' ? '/' + entry.name : dir + '/' + entry.name;
         if (entry.isSymbolicLink) { raw.symlinkCount++; continue; }
         if (entry.isDirectory) {
+          // Never descend into system filesystems, even below the root
+          // (e.g. scanning / or a bind-mounted proc/sys/dev).
+          if (['/proc', '/sys', '/dev'].some(d => full === d || full.startsWith(d + '/'))) {
+            raw.errorCount++; continue;
+          }
           raw.dirCount++;
           if (childTop) childFor(childTop).dirs++;
           if (depth + 1 > MAX_DEPTH) { raw.truncated = true; continue; }
@@ -555,6 +568,10 @@ function createEngine(deps = {}) {
       'Restore the previous values or dismiss the recovery record before planning a new session, ' +
       'so the recovery record is never overwritten.'] };
     if (busy) return { ok: false, errors: ['Another boost operation is in progress.'] };
+    busy = true;
+    try { return await planBoostImpl(v); } finally { busy = false; }
+  }
+  async function planBoostImpl(v) {
     const snap = await snapshot({ forcePower: true });
     const processes = await listProcesses();
     const ancestors = await ancestorPids(processes);
@@ -615,6 +632,7 @@ function createEngine(deps = {}) {
 
   async function startSession(planId) {
     const record = plans.get(planId);
+    if (record) plans.delete(planId); // claim synchronously; cancel after this fails
     if (!record) return { ok: false, error: 'That plan is no longer available. Preview the plan again.' };
     if (now() > record.expiresAt) {
       plans.delete(planId);
@@ -677,8 +695,13 @@ function createEngine(deps = {}) {
         .concat(fresh.steps.filter(s => s.type === 'close-process'));
       for (const step of ordered) {
         if (step.type === 'close-process') {
-          // Final re-verification immediately before signalling.
-          const current = (await listProcesses()).find(p => p.pid === step.pid);
+          // Final re-verification immediately before signalling: read only
+          // this process, not a full /proc scan per close step.
+          const [statText, statusText] = await Promise.all([
+            readFile(`/proc/${step.pid}/stat`), readFile(`/proc/${step.pid}/status`)]);
+          const parsed = statText ? core.parseProcStat(statText) : null;
+          const current = parsed ? { ...parsed,
+            uid: statusText ? core.parseProcStatus(statusText).uid : null } : null;
           const reason = !current ? 'Process already exited.'
             : current.startTime !== step.startTime ? 'Process identity changed (possible PID reuse).'
             : core.closableReason(current, { uid, selfPid, ancestorPids: ancestors });
@@ -715,8 +738,16 @@ function createEngine(deps = {}) {
           const message = verifyError || stepFailure(step, r);
           logAudit('boost-failed', 'Boost step failed; rolling back completed reversible steps', message);
           const rollback = await applyRestoreSteps(
-            fresh.restoreSteps.filter(rs => applied.some(a => a.type === rs.type)));
+            fresh.restoreSteps.filter(rs => rs.type === step.type || applied.some(a => a.type === rs.type)));
           if (!rollback.errors.length) await clearJournal();
+          else if (journal) {
+            // Surface persistent recovery instead of only a transient error.
+            recovery = core.validateSessionJournal(await journal.read().catch(() => null)) ||
+              { version: 1, startedAt: new Date(now()).toISOString(),
+                previousGovernor: fresh.previous.governor,
+                previousProfile: fresh.previous.powerProfile,
+                appliedTypes: applied.map(a => a.type) };
+          }
           return { ok: false, error: message +
               (rollback.errors.length ? ' Rollback problems: ' + rollback.errors.join(' ') :
                 applied.length ? ' Completed steps were rolled back.' : ''),
@@ -747,7 +778,7 @@ function createEngine(deps = {}) {
     if (session.timer) clearTimer(session.timer);
     session.timer = setTimer(() => {
       if (!session) return;
-      session.timer = null;
+      session.timer = null; session.inAutoRestore = true;
       logAudit('auto-restore',
         `Auto-restore timer reached (${session.autoRestoreMinutes} minutes); ending session`);
       const retry = error => {
@@ -762,7 +793,7 @@ function createEngine(deps = {}) {
         }
         scheduleAutoRestore(30_000);
       };
-      endSession().then(r => { if (!r.ok) retry(r.error); })
+      endSession().then(r => { if (session) session.inAutoRestore = false; if (!r.ok) retry(r.error); })
         .catch(e => retry(core.cleanText(e && e.message, 300)));
     }, delayMs);
     // Deliberately not unref'd: auto-restore must fire even if nothing
@@ -836,7 +867,13 @@ function createEngine(deps = {}) {
     busy = true;
     try {
       const t = tools(); const steps = [];
-      if (recovery.previousGovernor) {
+      const appliedTypes = recovery.appliedTypes || [];
+      if (!appliedTypes.length) {
+        await clearJournal();
+        logAudit('recovery-restored', 'Recovery record had no applied changes; nothing to restore');
+        return { ok: true, restored: [] };
+      }
+      if (recovery.previousGovernor && appliedTypes.includes('governor')) {
         if (!t.pkexec || !t.cpupower) {
           return { ok: false, error: 'pkexec and cpupower are required to restore the CPU governor. The recovery record was kept.' };
         }
@@ -845,7 +882,7 @@ function createEngine(deps = {}) {
           label: `Restore CPU governor to "${recovery.previousGovernor}" (administrator approval prompt)`,
           argv, display: core.commandDisplay(argv) });
       }
-      if (recovery.previousProfile) {
+      if (recovery.previousProfile && appliedTypes.includes('power-profile')) {
         if (!t.powerprofilesctl) {
           return { ok: false, error: 'powerprofilesctl is required to restore the power profile. The recovery record was kept.' };
         }
@@ -905,17 +942,19 @@ function createEngine(deps = {}) {
     busy = true;
     try {
       if (session.timer) { clearTimer(session.timer); session.timer = null; }
-      const { applied, errors } = await applyRestoreSteps(session.plan.restoreSteps);
+      const { applied, errors } = await applyRestoreSteps(session.plan.restoreSteps
+        .filter(s => !session.restoredSteps.includes(s.display)));
       session.restoredSteps = [...new Set([...session.restoredSteps, ...applied])];
       if (errors.length) {
         session.state = 'restore-failed';
         session.restoreError = errors.join(' ');
+        if (session.autoRestoreMinutes > 0 && !session.inAutoRestore) scheduleAutoRestore(30_000);
         logAudit('session-restore-failed',
           'Session restore did not complete; previous values may not be restored yet', session.restoreError);
         return { ok: false, error: 'Restore did not complete: ' + session.restoreError +
           ' The session stays open so you can retry ending it.', session: sessionStatus() };
       }
-      try { session.after = resourceOf(await snapshot()); } catch { session.after = null; }
+      try { session.after = resourceOf(await snapshot({ forcePower: true })); } catch { session.after = null; }
       session.state = 'completed';
       session.endedAt = new Date(now()).toISOString();
       session.endedAtMs = now();
@@ -930,7 +969,7 @@ function createEngine(deps = {}) {
   }
 
   function buildReport(snap) {
-    return { app: 'GameBoostForge', owner: 'A.R.J', brand: 'FORGE', version: '1.1.4',
+    return { app: 'GameBoostForge', owner: 'A.R.J', brand: 'FORGE', version: APP_VERSION,
       advice: snap.advice || [], battery: snap.battery || null,
       thermalC: snap.thermalC == null ? null : Math.round(snap.thermalC),
       diskFreeBytes: snap.diskFreeBytes == null ? null : snap.diskFreeBytes,

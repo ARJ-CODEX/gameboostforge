@@ -1,6 +1,6 @@
 # GameBoostForge Guide
 
-Owner: A.R.J · Brand: FORGE · Version: 1.1.4
+Owner: A.R.J · Brand: FORGE · Version: 1.1.5
 
 This guide is also available inside the app (hamburger menu → Guide).
 
@@ -115,7 +115,7 @@ and the audit log live in the app data folder with owner-only permissions.
 
 ## Platform notes
 
-GameBoostForge 1.1.4 is a Linux desktop app for Ubuntu-style systems, delivered as an
+GameBoostForge 1.1.5 is a Linux desktop app for Ubuntu-style systems, delivered as an
 AppImage and a .deb package. Both are unsigned; verify the SHA256SUMS file that ships with
 the release. Optional tools (lspci, glxinfo, vulkaninfo, cpupower, pkexec,
 powerprofilesctl) are detected when present and are never installed for you.

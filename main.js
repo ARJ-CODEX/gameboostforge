@@ -39,8 +39,9 @@ async function loadSettings() {
   return settings;
 }
 async function saveSettings(next) {
-  settings = core.validateSettings(next);
-  await writeJsonAtomic(settingsPath(), settings);
+  const validated = core.validateSettings(next);
+  await writeJsonAtomic(settingsPath(), validated); // assign only on success
+  settings = validated;
   return settings;
 }
 
@@ -88,14 +89,17 @@ const arjMainCloseState = () => {
   };
 const arjCleanupBeforeExit = async () => {
     const status = engine.sessionStatus();
+    let result = { ok: true };
     if (status && status.active) {
       quitRestoreAttempted = true;
       engine.logAudit('app-quit', 'Exit confirmed during an active boost session; attempting to restore previous values first');
-      try { await engine.endSession(); } catch {}
+      try { result = await engine.endSession(); } catch (e) { result = { ok: false, error: String(e && e.message || e) }; }
+      if (!result.ok) engine.logAudit('app-quit-restore-failed', 'Exit restore did not complete', result.error || '');
     }
     clearTimeout(auditWriteTimer);
     try { await writeJsonAtomic(auditPath(), engine.auditLog()); } catch {}
     engine.killAllChildren();
+    return result;
   };
 async function arjRendererCloseState(target) {
   try {
@@ -142,7 +146,16 @@ function installCloseGuard(target) {
           noLink: true,
         });
         if (response !== 1) return;
-        try { await arjCleanupBeforeExit(); } catch {}
+        const cleanup = await arjCleanupBeforeExit().catch(e => ({ ok: false, error: String(e && e.message || e) }));
+        if (cleanup && cleanup.ok === false) {
+          const again = await dialog.showMessageBox(target, {
+            type: 'warning', title: 'Restore did not complete',
+            message: 'Previous values could not be fully restored.',
+            detail: cleanup.error + '\n\nStay to retry ending the session, or Exit anyway. ' +
+              'A recovery record is kept so the next start can restore.',
+            buttons: ['Stay', 'Exit anyway'], defaultId: 0, cancelId: 0, noLink: true });
+          if (again.response !== 1) return;
+        }
         arjAllowClose = true;
         if (!target.isDestroyed()) target.close();
       } finally {
@@ -153,6 +166,7 @@ function installCloseGuard(target) {
 }
 
 function createWindow() {
+  arjAllowClose = false;
   win = new BrowserWindow({
     width: 1240, height: 860, minWidth: 380, minHeight: 560,
     backgroundColor: '#0a0a0c', title: 'GameBoostForge',
@@ -236,7 +250,7 @@ else {
       if (canceled || !filePath) return { ok: false, canceled: true };
       const body = kind === 'json' ? JSON.stringify(report, null, 2) + '\n'
         : core.buildReportText(report);
-      await fsp.writeFile(filePath, body, 'utf8');
+      await fsp.writeFile(filePath, body, { encoding: 'utf8', mode: 0o600 });
       engine.logAudit('export', `Report exported (${kind})`, path.basename(filePath));
       return { ok: true, filePath };
     }));
@@ -254,6 +268,7 @@ async function flushAudit() {
   auditFlushed = true;
 }
 app.on('before-quit', event => {
+  if (!gotLock) return; // second instance must never flush empty audit/settings
   const status = engine.sessionStatus();
   if (status && status.active && !quitRestoreAttempted) {
     // Attempt to restore previous governor/profile before closing. The
@@ -263,7 +278,10 @@ app.on('before-quit', event => {
     event.preventDefault();
     engine.logAudit('app-quit', 'Quit requested during an active boost session; attempting to restore previous values first');
     engine.endSession()
-      .catch(() => {})
+      .then(r => { if (!r.ok) engine.logAudit('app-quit-restore-failed',
+        'Quit restore did not complete; recovery record kept for next start', r.error || ''); })
+      .catch(e => engine.logAudit('app-quit-restore-failed',
+        'Quit restore failed; recovery record kept for next start', String(e && e.message || e)))
       .finally(async () => { await flushAudit(); engine.killAllChildren(); app.quit(); });
     return;
   }
@@ -275,5 +293,5 @@ app.on('before-quit', event => {
   engine.killAllChildren();
 });
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  if (gotLock && process.platform !== 'darwin') app.quit();
 });

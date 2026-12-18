@@ -1,3 +1,22 @@
+# GameBoostForge 1.1.5 — Release Notes
+
+Release date: December 19, 2026
+Owner and author: A.R.J
+
+Safety and reliability release: expanded protected-process list for all
+major Linux desktops, second-instance audit protection, persistent recovery
+after failed rollback or exit restore, recovery that only restores applied
+changes, fresh after-session measurements, deeper library-scan system-folder
+guards, focus-preserving process table, UTF-8-safe command output, private
+report exports, and modal focus trapping.
+
+Assets: `GameBoostForge-1.1.5-linux-x86_64.AppImage`,
+`GameBoostForge-1.1.5-linux-amd64.deb`, and `SHA256SUMS`. Builds are
+**unsigned**; verify the checksums before running. Existing settings
+and user data are preserved.
+
+---
+
 # GameBoostForge 1.1.4 — Release Notes
 
 Release date: December 18, 2026

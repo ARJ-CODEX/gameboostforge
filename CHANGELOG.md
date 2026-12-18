@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.1.5 — December 19, 2026
+
+- Protected close list expanded to desktop shells, panels, window managers,
+  session managers, and polkit agents on KDE, Xfce, Cinnamon, Sway, Hyprland,
+  GNOME, LXQt, MATE, and other desktops.
+- A second app instance can no longer overwrite the audit log.
+- Failed rollback or exit restore now surfaces a persistent recovery record
+  and asks before exiting; recovery restores only changes actually applied,
+  and restore retries skip steps already restored.
+- After-session snapshot is always sampled after restore; library scans never
+  descend into /proc, /sys, or /dev; process list keeps heavy/new processes
+  visible, preserves keyboard focus, and shows more rows with Heavy only off.
+- UTF-8-safe command output, private (0600) report exports, settings that
+  only change in memory after a successful save, modal/drawer focus trap,
+  and renderer guards against unexpected sampling responses.
+- Native Linux AppImage and `.deb` rebuilt, unsigned, with SHA256SUMS.
+  Existing settings and user data are preserved.
+
 ## 1.1.4 — December 18, 2026
 
 - Scrollability fix: the navigation drawer now scrolls vertically (`overflow-y: auto`), so all drawer items and the drawer footer stay reachable in short windows and at larger font sizes. Found in the December 18, 2026 scrollability audit.
