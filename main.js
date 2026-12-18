@@ -16,11 +16,22 @@ let auditWriteTimer = null;
 
 function settingsPath() { return path.join(app.getPath('userData'), 'settings.json'); }
 function auditPath() { return path.join(app.getPath('userData'), 'audit.json'); }
-async function writeJsonAtomic(file, value) {
-  await fsp.mkdir(path.dirname(file), { recursive: true });
-  const tmp = file + '.tmp';
-  await fsp.writeFile(tmp, JSON.stringify(value, null, 2), { mode: 0o600 });
-  await fsp.rename(tmp, file);
+const writeQueues = new Map();
+function writeJsonAtomic(file, value) {
+  const prev = writeQueues.get(file) || Promise.resolve();
+  const next = prev.catch(() => {}).then(async () => {
+    await fsp.mkdir(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`;
+    const fh = await fsp.open(tmp, 'w', 0o600);
+    try { await fh.writeFile(JSON.stringify(value, null, 2)); await fh.sync(); }
+    finally { await fh.close(); }
+    await fsp.rename(tmp, file);
+    // fsync the directory so the rename (e.g. the crash-recovery journal)
+    // survives power loss, not just process crash.
+    try { const dh = await fsp.open(path.dirname(file), 'r'); await dh.sync(); await dh.close(); } catch {}
+  });
+  writeQueues.set(file, next);
+  return next;
 }
 async function loadSettings() {
   try { settings = core.validateSettings(JSON.parse(await fsp.readFile(settingsPath(), 'utf8'))); }

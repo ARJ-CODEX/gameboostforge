@@ -2,7 +2,7 @@
 
 FORGE brand. Owner and author: A.R.J. Official GitHub: https://github.com/ARJ-CODEX — repository: https://github.com/ARJ-CODEX/gameboostforge
 
-Owner: A.R.J · Brand: FORGE · Version: 1.1.1 · Platform: Linux (Ubuntu-style desktops)
+Owner: A.R.J · Brand: FORGE · Version: 1.1.4 · Platform: Linux (Ubuntu-style desktops)
 
 GameBoostForge measures how ready your computer is for a gaming session and can apply a
 temporary, reversible boost session — with an exact preview before anything changes and
@@ -73,8 +73,8 @@ automatic restore of previous values when the session ends. It works fully offli
 
 Release assets (unsigned — verify `SHA256SUMS` first):
 
-- `GameBoostForge-1.1.1-linux-x86_64.AppImage` — make executable and run.
-- `GameBoostForge-1.1.1-linux-amd64.deb` — install with your package manager.
+- `GameBoostForge-1.1.4-linux-x86_64.AppImage` — make executable and run.
+- `GameBoostForge-1.1.4-linux-amd64.deb` — install with your package manager.
 
 Optional system tools are detected when present and never installed for you: `lspci`
 (graphics names), `glxinfo` / `vulkaninfo` (presence reporting), `cpupower` + `pkexec`
@@ -91,7 +91,7 @@ npm start         # run the app
 npm run dist:linux
 ```
 
-Tests and simulations use in-memory mock fixtures only: they never change a real governor,
+Tests and simulations never change a real governor,
 power profile, or process.
 
 ## License
@@ -100,9 +100,9 @@ Proprietary A.R.J license — see `LICENSE`. Copyright (c) A.R.J. All rights res
 
 ## Download
 
-GameBoostForge 1.1.1 for Linux x86-64 (AppImage and `.deb`, unsigned) is published by
+GameBoostForge 1.1.4 for Linux x86-64 (AppImage and `.deb`, unsigned) is published by
 A.R.J at https://github.com/ARJ-CODEX/gameboostforge/releases — download the
-`GameBoostForge-1.1.1-linux-x86_64.AppImage` or `GameBoostForge-1.1.1-linux-amd64.deb` asset
+`GameBoostForge-1.1.4-linux-x86_64.AppImage` or `GameBoostForge-1.1.4-linux-amd64.deb` asset
 and verify it against the release `SHA256SUMS` file before running.
 
 ## Closing the app

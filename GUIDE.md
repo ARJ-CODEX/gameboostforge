@@ -1,6 +1,6 @@
 # GameBoostForge Guide
 
-Owner: A.R.J · Brand: FORGE · Version: 1.1.1
+Owner: A.R.J · Brand: FORGE · Version: 1.1.4
 
 This guide is also available inside the app (hamburger menu → Guide).
 
@@ -10,14 +10,6 @@ GameBoostForge measures how ready this computer is for a gaming session and can 
 temporary, reversible boost session: CPU governor to performance, power profile to
 performance, and optionally closing programs you select. It also scans a game library
 folder you choose, read-only. Everything works offline on this device.
-
-## Honest limits: no frame-rate claims
-
-The readiness score (0–100) describes hardware headroom and current configuration:
-processor, memory, graphics detection, current load, and power settings. It is not a
-benchmark and does not predict frame rates or game performance. GameBoostForge never
-claims a percentage improvement. The before/after snapshot shows measured load, memory,
-and score so you can judge the effect yourself.
 
 ## Readiness view
 
@@ -123,7 +115,7 @@ and the audit log live in the app data folder with owner-only permissions.
 
 ## Platform notes
 
-GameBoostForge 1.1.1 is a Linux desktop app for Ubuntu-style systems, delivered as an
+GameBoostForge 1.1.4 is a Linux desktop app for Ubuntu-style systems, delivered as an
 AppImage and a .deb package. Both are unsigned; verify the SHA256SUMS file that ships with
 the release. Optional tools (lspci, glxinfo, vulkaninfo, cpupower, pkexec,
 powerprofilesctl) are detected when present and are never installed for you.

@@ -184,7 +184,9 @@ export function makeMock(overrides = {}) {
     statfs: async () => 200 * 1073741824,
     journal: {
       read: async () => state.journalData,
-      write: async v => { state.journalData = v; },
+      write: async v => { state.journalWrites = (state.journalWrites || 0) + 1;
+        if (state.failJournalUpdate && state.journalWrites > 1) throw new Error('mock journal update failure');
+        state.journalData = v; },
       clear: async () => { state.journalData = null; },
     },
     setTimeout: (fn, ms) => { const t = { fn, ms, cleared: false }; timers.push(t); return t; },

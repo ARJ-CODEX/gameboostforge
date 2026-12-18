@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.1.4 — December 18, 2026
+
+- Scrollability fix: the navigation drawer now scrolls vertically (`overflow-y: auto`), so all drawer items and the drawer footer stay reachable in short windows and at larger font sizes. Found in the December 18, 2026 scrollability audit.
+- Native Linux AppImage and `.deb` rebuilt, unsigned, with SHA256SUMS. Existing settings and user data are preserved.
+
+## 1.1.3 — December 18, 2026
+
+- Crash-recovery journal writes are fsync-durable (file + directory) and
+  serialized per file with unique temp names.
+- Concurrent snapshots coalesce into one sampling pass; no sampling CPU
+  while the window is hidden; process command lines are cached by
+  pid+start-time.
+- Command output cap is strict; a second library scan is refused while one
+  runs and large scans yield to keep the main process responsive.
+- Journal-update failures surface as a session warning; a failed
+  after-session snapshot no longer blocks a completed restore.
+- CI workflow runs the unit suite and simulation on every push/PR.
+
+## 1.1.2 — December 18, 2026
+
+- Hardening toward a 9/10 review: boost plan IDs are now 128-bit random
+  (unguessable), with new tests proving plans are single-use, only the
+  latest preview can be confirmed, and concurrent double-start lets
+  exactly one session win and restores exactly once.
+- All verified MiniMax findings from the 1.1.0/1.1.1 reviews remain fixed
+  and covered: recovery-record overwrite, process-group kill with
+  grandchild-pipe real-spawn tests, CSP-safe bar transforms with computed
+  style checks, auto-restore retry, every-policy governor read-back,
+  path/realpath library guard, symlink dedupe, audit flush on quit.
+- Guide updated in the app and in GUIDE.md. Native Linux AppImage and
+  `.deb` rebuilt, unsigned, with SHA256SUMS. Real governor/pkexec flow
+  still requires physical-hardware verification.
+
 ## 1.1.1 — December 17, 2026
 
 - Gaming motion: animated readiness gauge sweep with orbiting accent, eased live

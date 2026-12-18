@@ -660,7 +660,7 @@ $('saveSettings').addEventListener('click', async () => {
   } catch (e) { $('settingsMsg').textContent = String(e && e.message || e); }
 });
 async function refresh(force) {
-  if (busy || (paused && !force)) return;
+  if (busy || document.hidden || (paused && !force)) return; // no sampling CPU while hidden
   busy = true;
   try { renderSnap(await api.snapshot()); }
   catch (e) { $('sysLine').textContent = 'Sampling failed: ' + String(e && e.message || e); }

@@ -84,7 +84,7 @@ window.GAMEBOOSTFORGE_GUIDE = [
    'Plan refused as stale: system state changed after preview; preview again and confirm the ' +
    'fresh plan.'],
   ['Platform notes',
-   'GameBoostForge 1.1.1 is a Linux desktop app for Ubuntu-style systems, delivered as an ' +
+   'GameBoostForge 1.1.4 is a Linux desktop app for Ubuntu-style systems, delivered as an ' +
    'AppImage and a .deb package. Both are unsigned; verify the SHA256SUMS file that ships with ' +
    'the release. Optional tools (lspci, glxinfo, vulkaninfo, cpupower, pkexec, ' +
    'powerprofilesctl) are detected when present and are never installed for you.'],

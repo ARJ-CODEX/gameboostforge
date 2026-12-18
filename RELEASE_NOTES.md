@@ -1,3 +1,60 @@
+# GameBoostForge 1.1.4 — Release Notes
+
+Release date: December 18, 2026
+Owner and author: A.R.J
+
+Scrollability fix: the navigation drawer now scrolls vertically
+(`overflow-y: auto`), so all drawer items and the drawer footer stay
+reachable in short windows and at larger font sizes. Found in the
+December 18, 2026 scrollability audit. No other behaviour changes.
+
+Testing: the automated test suite passed 59/59 (npm test) and the simulation passed all 171 checks (3 rounds, mock fixtures only — not real hardware). Real Ubuntu desktop and real hardware
+verification of this build remain untested; do not treat the automated
+results as real-device proof. Real governor/pkexec hardware flow remains unverified on a physical desktop.
+
+Assets: `GameBoostForge-1.1.4-linux-x86_64.AppImage`, `GameBoostForge-1.1.4-linux-amd64.deb`, and `SHA256SUMS`. Builds are
+**unsigned**; verify the checksums before running. Existing settings
+and user data are preserved.
+
+---
+
+# GameBoostForge 1.1.3 — Release Notes
+
+Release date: December 18, 2026
+Owner and author: A.R.J
+
+Durability and efficiency release: fsync-durable crash-recovery journal,
+coalesced snapshots, no sampling while hidden, strict command-output cap,
+single library scan at a time with responsive yielding, journal warnings
+surfaced in the session, and CI. Tests: 59/59 unit (incl. real-spawn) +
+171 simulation checks.
+
+Assets: `GameBoostForge-1.1.3-linux-x86_64.AppImage`,
+`GameBoostForge-1.1.3-linux-amd64.deb`, and `SHA256SUMS`. Builds are
+**unsigned**; verify the checksums before running. Existing settings
+and user data are preserved. Real governor/pkexec hardware flow remains
+unverified on a physical desktop.
+
+---
+
+# GameBoostForge 1.1.2 — Release Notes
+
+Release date: December 18, 2026
+Owner and author: A.R.J
+
+Hardening release: 128-bit random boost plan IDs; single-use plan,
+latest-preview-only, and concurrent double-start behaviour are now
+covered by dedicated tests (54/54 unit + real-spawn, 171 simulation
+checks). All verified MiniMax review findings remain fixed.
+
+Assets: `GameBoostForge-1.1.2-linux-x86_64.AppImage`,
+`GameBoostForge-1.1.2-linux-amd64.deb`, and `SHA256SUMS`. Builds are
+**unsigned**; verify the checksums before running. Existing settings
+and user data are preserved. Real governor/pkexec hardware flow remains
+unverified on a physical desktop.
+
+---
+
 # GameBoostForge 1.1.1 — Release Notes
 
 Release date: December 17, 2026

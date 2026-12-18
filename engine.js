@@ -13,6 +13,7 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const core = require('./core');
+const crypto = require('crypto');
 
 const OUTPUT_CAP = 2_000_000;
 const TOOL_DIRS = ['/usr/bin', '/usr/local/bin', '/bin', '/usr/sbin', '/sbin'];
@@ -114,8 +115,8 @@ function createEngine(deps = {}) {
         if (done) return;
         timedOut = true; terminate();
       }, timeoutMs);
-      child.stdout.on('data', d => { if (out.length < OUTPUT_CAP) out += d; });
-      child.stderr.on('data', d => { if (err.length < 100_000) err += d; });
+      child.stdout.on('data', d => { if (out.length < OUTPUT_CAP) out += String(d).slice(0, OUTPUT_CAP - out.length); });
+      child.stderr.on('data', d => { if (err.length < 100_000) err += String(d).slice(0, 100_000 - err.length); });
       child.on('error', e => finish(-1, String(e && e.message || e)));
       child.on('exit', code => finish(code == null ? -1 : code));
       child.on('close', code => finish(code == null ? -1 : code));
@@ -257,6 +258,7 @@ function createEngine(deps = {}) {
 
   /* ---------- processes ---------- */
   let prevProcs = new Map(), prevProcsAt = 0;
+  const cmdlineCache = new Map(); // pid:startTime -> likelyGame (bounded)
   async function listProcesses() {
     const names = (await readDirNames('/proc')) || [];
     const pids = names.filter(n => /^\d+$/.test(n)).map(Number).slice(0, 4096);
@@ -274,8 +276,14 @@ function createEngine(deps = {}) {
         const rssBytes = status.vmRssBytes != null ? status.vmRssBytes : stat.rssPages * pageSize;
         let likelyGame = false;
         if (uid != null && status.uid === uid && pid !== selfPid) {
-          const cmdline = await readFile(`/proc/${pid}/cmdline`);
-          if (cmdline) likelyGame = core.likelyGameFromCmdline(cmdline);
+          const key = pid + ':' + stat.startTime;
+          if (cmdlineCache.has(key)) likelyGame = cmdlineCache.get(key);
+          else {
+            const cmdline = await readFile(`/proc/${pid}/cmdline`);
+            likelyGame = cmdline ? core.likelyGameFromCmdline(cmdline) : false;
+            if (cmdlineCache.size > 4096) cmdlineCache.clear();
+            cmdlineCache.set(key, likelyGame);
+          }
         }
         return { ...stat, uid: status.uid, rssBytes, likelyGame,
           cpuPercent: elapsed ? core.cpuPercent(prevProcs.get(pid), stat, elapsed, clkTck) : null };
@@ -310,7 +318,14 @@ function createEngine(deps = {}) {
   }
 
   /* ---------- snapshot ---------- */
-  async function snapshot(opts = {}) {
+  let snapshotInFlight = null;
+  function snapshot(opts = {}) {
+    if (snapshotInFlight && !opts.forcePower) return snapshotInFlight;
+    const p = snapshotImpl(opts).finally(() => { if (snapshotInFlight === p) snapshotInFlight = null; });
+    if (!opts.forcePower) snapshotInFlight = p;
+    return p;
+  }
+  async function snapshotImpl(opts = {}) {
     const [cpuText, memText, loadText, uptimeText, gfx, power, processes,
       battery, thermalC, diskFreeBytes] = await Promise.all([
       readFile('/proc/cpuinfo'), readFile('/proc/meminfo'), readFile('/proc/loadavg'),
@@ -356,8 +371,13 @@ function createEngine(deps = {}) {
   }
 
   /* ---------- game library scan (read-only, bounded, no symlink follow) ---------- */
-  let lastLibrary = null;
+  let lastLibrary = null, scanInProgress = false;
   async function scanLibrary(rootInput) {
+    if (scanInProgress) return { ok: false, error: 'A library scan is already in progress.' };
+    scanInProgress = true;
+    try { return await scanLibraryImpl(rootInput); } finally { scanInProgress = false; }
+  }
+  async function scanLibraryImpl(rootInput) {
     const v = core.validateLibraryRoot(
       typeof rootInput === 'string' ? path.resolve(rootInput) : rootInput);
     if (!v.ok) return { ok: false, error: v.error };
@@ -395,6 +415,7 @@ function createEngine(deps = {}) {
       catch { raw.errorCount++; continue; }
       for (const entry of entries) {
         if (++seen > MAX_ENTRIES) { raw.truncated = true; stack.length = 0; break; }
+        if (seen % 5000 === 0) await new Promise(r => setImmediate(r)); // keep main responsive
         const childTop = depth === 0 ? entry.name : top;
         const full = dir === '/' ? '/' + entry.name : dir + '/' + entry.name;
         if (entry.isSymbolicLink) { raw.symlinkCount++; continue; }
@@ -549,7 +570,7 @@ function createEngine(deps = {}) {
       logAudit('plan-rejected', 'Boost plan was not created', plan.errors.join(' '));
       return { ok: false, errors: plan.errors, warnings: plan.warnings || [] };
     }
-    const planId = `plan-${++planSeq}-${now().toString(36)}`;
+    const planId = `plan-${++planSeq}-${crypto.randomBytes(16).toString('hex')}`;
     plans.clear(); // only the latest previewed plan may be confirmed
     plans.set(planId, { plan, options: v.options, createdAt: now(), expiresAt: now() + 5 * 60_000 });
     logAudit('plan', 'Boost plan previewed (nothing changed yet)',
@@ -648,7 +669,7 @@ function createEngine(deps = {}) {
             'GameBoostForge refuses reversible changes it could not help you undo after a crash.' };
         }
       }
-      const before = resourceOf(snap);
+      const before = resourceOf(snap); let journalWarning = null;
       const applied = [], appliedSteps = [], closeResults = [];
       // Reversible steps first; process closing last, so an early failure
       // can roll everything back before anything irreversible happens.
@@ -703,14 +724,14 @@ function createEngine(deps = {}) {
         }
         if (step.type === 'power-profile') profileCache = { at: 0, value: null };
         applied.push(step); appliedSteps.push(step.display);
-        await updateJournal(applied.map(a => a.type));
+        if (!await updateJournal(applied.map(a => a.type))) journalWarning = 'The recovery journal could not be updated, but the previous values remain recorded.';
         logAudit('boost', step.label, step.display);
       }
       session = { state: 'active', startedAt: new Date(now()).toISOString(),
         startedAtMs: now(), endedAt: null, endedAtMs: null,
         autoRestoreMinutes: fresh.autoRestoreMinutes, plan: fresh,
         appliedSteps, restoredSteps: [], closeResults, before, after: null,
-        restoreError: null, timer: null };
+        restoreError: null, journalWarning, timer: null };
       if (fresh.autoRestoreMinutes > 0) {
         scheduleAutoRestore(fresh.autoRestoreMinutes * 60_000);
       }
@@ -894,8 +915,7 @@ function createEngine(deps = {}) {
         return { ok: false, error: 'Restore did not complete: ' + session.restoreError +
           ' The session stays open so you can retry ending it.', session: sessionStatus() };
       }
-      const snap = await snapshot();
-      session.after = resourceOf(snap);
+      try { session.after = resourceOf(await snapshot()); } catch { session.after = null; }
       session.state = 'completed';
       session.endedAt = new Date(now()).toISOString();
       session.endedAtMs = now();
@@ -910,7 +930,7 @@ function createEngine(deps = {}) {
   }
 
   function buildReport(snap) {
-    return { app: 'GameBoostForge', owner: 'A.R.J', brand: 'FORGE', version: '1.1.1',
+    return { app: 'GameBoostForge', owner: 'A.R.J', brand: 'FORGE', version: '1.1.4',
       advice: snap.advice || [], battery: snap.battery || null,
       thermalC: snap.thermalC == null ? null : Math.round(snap.thermalC),
       diskFreeBytes: snap.diskFreeBytes == null ? null : snap.diskFreeBytes,
