@@ -1,6 +1,6 @@
 # GameBoostForge Guide
 
-Owner: A.R.J · Brand: FORGE · Version: 1.1.6
+Owner: A.R.J · Brand: FORGE · Version: 1.1.7
 
 This guide is also available inside the app (hamburger menu → Guide).
 
@@ -89,7 +89,7 @@ system does not actually show the requested value. Before the first reversible c
 GameBoostForge writes a small recovery journal (previous governor/profile only) in its
 app data folder. If the app or computer stops mid-session, the next start shows an
 "Interrupted boost session found" banner offering to restore the previous values or keep
-the current ones. The journal is deleted after a clean restore. While a recovery record is waiting, planning or starting a new session is refused so the record can never be overwritten. If auto-restore cannot finish, it retries every 30 seconds and shows the error instead of silently giving up. If different CPU
+the current ones. The journal is deleted after a clean restore. While a recovery record is waiting, planning or starting a new session is refused so the record can never be overwritten. If auto-restore cannot finish, it retries with exponential backoff (30 seconds, doubling up to 10 minutes) and shows the error instead of silently giving up. If different CPU
 policies use different governors, the governor step is refused with an explanation
 instead of flattening them into one value that could not be restored exactly.
 
@@ -118,7 +118,7 @@ and the audit log live in the app data folder with owner-only permissions.
 
 ## Platform notes
 
-GameBoostForge 1.1.6 is a Linux desktop app for Ubuntu-style systems, delivered as an
+GameBoostForge 1.1.7 is a Linux desktop app for Ubuntu-style systems, delivered as an
 AppImage and a .deb package. Both are unsigned; verify the SHA256SUMS file that ships with
 the release. Optional tools (lspci, glxinfo, vulkaninfo, cpupower, pkexec,
 powerprofilesctl) are detected when present and are never installed for you.

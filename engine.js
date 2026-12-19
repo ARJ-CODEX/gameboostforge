@@ -83,7 +83,8 @@ function createEngine(deps = {}) {
     const timeoutMs = opts.timeoutMs || 15000;
     return new Promise(resolve => {
       let out = '', err = '', done = false, timedOut = false, cancelled = false;
-      let child = null, killTimer = null, hardTimer = null;
+      let child = null, killTimer = null, hardTimer = null, exitTimer = null;
+      let exitCode = null;
       try {
         child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'],
           shell: false, detached: true });
@@ -92,9 +93,11 @@ function createEngine(deps = {}) {
           timedOut, cancelled });
       }
       children.add(child);
+      const outDec = new StringDecoder('utf8'), errDec = new StringDecoder('utf8');
       function finish(code, e) {
         if (done) return; done = true;
-        clearTimeout(timer); clearTimeout(killTimer); clearTimeout(hardTimer);
+        clearTimeout(timer); clearTimeout(killTimer); clearTimeout(hardTimer); clearTimeout(exitTimer);
+        try { out += outDec.end(); err += errDec.end(); } catch {}
         children.delete(child);
         // No orphaned grandchildren: if the leader exited but left group
         // members holding pipes, terminate the group.
@@ -117,12 +120,18 @@ function createEngine(deps = {}) {
         if (done) return;
         timedOut = true; terminate();
       }, timeoutMs);
-      const outDec = new StringDecoder('utf8'), errDec = new StringDecoder('utf8');
       child.stdout.on('data', d => { if (out.length < OUTPUT_CAP) out += outDec.write(d).slice(0, OUTPUT_CAP - out.length); });
       child.stderr.on('data', d => { if (err.length < 100_000) err += errDec.write(d).slice(0, 100_000 - err.length); });
       child.on('error', e => finish(-1, String(e && e.message || e)));
-      child.on('exit', code => finish(code == null ? -1 : code));
-      child.on('close', code => finish(code == null ? -1 : code));
+      // F2: 'exit' can fire before buffered stdout is delivered. Wait for
+      // 'close' (streams drained), with a 250 ms grace cap so a grandchild
+      // holding the pipes cannot hang the command.
+      child.on('exit', code => {
+        exitCode = code == null ? -1 : code;
+        clearTimeout(exitTimer);
+        exitTimer = setTimeout(() => finish(exitCode), 250);
+      });
+      child.on('close', code => finish(code == null ? (exitCode == null ? -1 : exitCode) : code));
     });
   }
   const run = deps.run || defaultRun;
@@ -144,11 +153,12 @@ function createEngine(deps = {}) {
   }
 
   /* ---------- tools / graphics / power state (cached where slow) ---------- */
-  let toolsCache = null;
+  let toolsCache = null, toolsCacheAt = 0;
   function tools() {
-    if (!toolsCache) {
+    if (!toolsCache || now() - toolsCacheAt >= 60_000) {
       toolsCache = {};
       for (const name of TOOL_NAMES) toolsCache[name] = whichTool(name) || null;
+      toolsCacheAt = now();
     }
     return toolsCache;
   }
@@ -185,25 +195,40 @@ function createEngine(deps = {}) {
   let profileCache = { at: 0, value: null };
   async function allGovernors() {
     const names = (await readDirNames('/sys/devices/system/cpu')) || [];
-    const all = names.filter(n => /^cpu\d+$/.test(n))
+    let all = names.filter(n => /^cpu\d+$/.test(n))
       .sort((a, b) => Number(a.slice(3)) - Number(b.slice(3)));
-    const values = [];
+    // F8: offline CPUs have no policy to verify; excluding them avoids
+    // refusing governor changes on hybrid/offline-core machines.
+    const onlineRaw = await readFile('/sys/devices/system/cpu/online');
+    if (onlineRaw) {
+      const online = new Set();
+      for (const part of String(onlineRaw).trim().split(',')) {
+        const m = part.match(/^(\d+)(?:-(\d+))?$/);
+        if (m) for (let i = Number(m[1]); i <= Number(m[2] || m[1]) && i < 4096; i++) online.add('cpu' + i);
+      }
+      if (online.size) all = all.filter(n => online.has(n));
+    }
+    const values = []; let unreadable = 0, firstCpu = null;
     for (const cpu of all.slice(0, 256)) {
       const g = core.cleanGovernor(
         await readFile(`/sys/devices/system/cpu/${cpu}/cpufreq/scaling_governor`));
-      if (g) values.push(g);
+      if (g) { values.push(g); if (!firstCpu) firstCpu = cpu; } else unreadable++;
     }
-    // Above the cap every policy cannot be verified: report truncation so
+    // Above the cap / unreadable policies cannot be verified: report it so
     // governor changes are refused honestly instead of partially checked.
-    return { values: [...new Set(values)], total: all.length,
-      truncated: all.length > 256 };
+    return { values: [...new Set(values)], total: all.length, unreadable,
+      firstCpu, truncated: all.length > 256 };
   }
   async function powerState(force = false) {
-    const governorRaw = await readFile('/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor');
     const govInfo = await allGovernors();
     const distinctGovernors = govInfo.values;
-    const availableRaw = await readFile('/sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors');
-    const curFreqRaw = await readFile('/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq');
+    const cpuDir = `/sys/devices/system/cpu/${govInfo.firstCpu || 'cpu0'}/cpufreq`;
+    const governorRaw = distinctGovernors.length === 1 ? distinctGovernors[0] : null;
+    const availableRaw = await readFile(`${cpuDir}/scaling_available_governors`);
+    const curFreqRaw = await readFile(`${cpuDir}/scaling_cur_freq`);
+    // F9: readiness clock uses maximum frequency, not idle current freq.
+    const maxFreqRaw = await readFile(`${cpuDir}/cpuinfo_max_freq`) ||
+      await readFile(`${cpuDir}/scaling_max_freq`);
     const t = tools();
     let powerProfile = null, availableProfiles = [];
     if (t.powerprofilesctl) {
@@ -217,12 +242,14 @@ function createEngine(deps = {}) {
         profileCache = { at: now(), value: { powerProfile, availableProfiles } };
       }
     }
-    const curKhz = Number(curFreqRaw);
+    const curKhz = Number(curFreqRaw); const maxKhz = Number(maxFreqRaw);
     return { governor: core.cleanGovernor(governorRaw),
       mixedGovernors: distinctGovernors.length > 1 ? distinctGovernors : [],
-      governorPolicyCount: govInfo.total, governorTruncated: govInfo.truncated,
+      governorPolicyCount: govInfo.total, governorUnreadable: govInfo.unreadable || 0,
+      governorTruncated: govInfo.truncated || (govInfo.unreadable > 0 && distinctGovernors.length > 0),
       availableGovernors: core.parseGovernorList(availableRaw || ''),
       cpuFreqMhz: Number.isFinite(curKhz) && curKhz > 0 ? Math.round(curKhz / 1000) : null,
+      cpuMaxFreqMhz: Number.isFinite(maxKhz) && maxKhz > 0 ? Math.round(maxKhz / 1000) : null,
       powerProfile, availableProfiles };
   }
 
@@ -239,12 +266,12 @@ function createEngine(deps = {}) {
         const cap = Number(await readFile(`/sys/class/power_supply/${name}/capacity`));
         battery = { present: true,
           status: core.cleanText(await readFile(`/sys/class/power_supply/${name}/status`), 32) || null,
-          capacity: Number.isFinite(cap) ? Math.round(cap) : null };
+          capacity: Number.isFinite(cap) ? Math.max(0, Math.min(100, Math.round(cap))) : null };
       }
     }
     if (!battery) return null;
-    return { ...battery, acOnline: acOnline === true ||
-      /charging|full/i.test(battery.status || '') };
+    return { ...battery, acOnline: acOnline != null ? acOnline :
+      /charging/i.test(battery.status || '') };
   }
   async function thermalState() {
     const names = (await readDirNames('/sys/class/thermal')) || [];
@@ -301,15 +328,31 @@ function createEngine(deps = {}) {
       prevProcs = new Map(rows.map(r => [r.pid, r]));
       prevProcsAt = at;
     }
+    rows.truncated = names.filter(n => /^\d+$/.test(n)).length > 4096;
     return rows;
   }
   async function ancestorPids(processes) {
     if (Array.isArray(deps.ancestorPids)) return deps.ancestorPids.slice();
     const byPid = new Map((processes || []).map(p => [p.pid, p]));
+    if (!byPid.has(selfPid)) return null; // fail closed: ancestry unknown
     const out = []; let cur = byPid.get(selfPid);
     for (let depth = 0; cur && cur.ppid > 0 && depth < 32; depth++) {
       out.push(cur.ppid);
       cur = byPid.get(cur.ppid);
+    }
+    return out;
+  }
+  // F7: walk only the ppid chain (a handful of /proc reads), never a full
+  // process scan per close step. Fail closed (null) on any doubt.
+  async function ancestorPidsByWalk() {
+    if (Array.isArray(deps.ancestorPids)) return deps.ancestorPids.slice();
+    const out = []; let pid = selfPid;
+    for (let depth = 0; depth < 32; depth++) {
+      const text = await readFile(`/proc/${pid}/stat`);
+      const stat = text ? core.parseProcStat(text) : null;
+      if (!stat) return depth === 0 ? null : out;
+      if (!stat.ppid || stat.ppid <= 0) return out;
+      out.push(stat.ppid); pid = stat.ppid;
     }
     return out;
   }
@@ -342,10 +385,11 @@ function createEngine(deps = {}) {
     const [cpuText, memText, loadText, uptimeText, gfx, power, processes,
       battery, thermalC, diskFreeBytes] = await Promise.all([
       readFile('/proc/cpuinfo'), readFile('/proc/meminfo'), readFile('/proc/loadavg'),
-      readFile('/proc/uptime'), graphics(), powerState(!!opts.forcePower), listProcesses(),
+      readFile('/proc/uptime'), graphics(), powerState(!!opts.forcePower), listProcesses({ peek: !!opts.peek }),
       batteryState(), thermalState(), statfs(homeDir)]);
     const cpu = core.parseCpuInfo(cpuText || '');
-    if (!cpu.mhz && power.cpuFreqMhz) cpu.mhz = power.cpuFreqMhz;
+    if (power.cpuMaxFreqMhz) cpu.mhz = power.cpuMaxFreqMhz;
+    else if (!cpu.mhz && power.cpuFreqMhz) cpu.mhz = power.cpuFreqMhz;
     const memory = core.parseMemInfo(memText || '');
     const load = core.parseLoadAvg(loadText || '');
     const ancestors = await ancestorPids(processes);
@@ -374,7 +418,8 @@ function createEngine(deps = {}) {
       powerProfile: power.powerProfile, availableProfiles: power.availableProfiles,
       processCount: decorated.length, heavyCount: heavy.length,
       processes: core.rankHeavy(decorated, 60),
-      processesTruncated: decorated.length > 512,
+      processesTruncated: decorated.length > 512 || !!processes.truncated,
+      processListTruncated: !!processes.truncated,
       allProcesses: decorated.slice().sort((a, b) => (b.heavy - a.heavy) ||
         (b.cpuPercent || 0) - (a.cpuPercent || 0) || (b.rssBytes || 0) - (a.rssBytes || 0) || b.pid - a.pid).slice(0, 512),
       readiness, session: sessionStatus() };
@@ -387,11 +432,23 @@ function createEngine(deps = {}) {
   }
 
   /* ---------- game library scan (read-only, bounded, no symlink follow) ---------- */
-  let lastLibrary = null, scanInProgress = false;
+  let lastLibrary = null, scanInProgress = false, scanCancelRequested = false;
+  let scanProgress = { seen: 0, root: null };
+  function cancelLibraryScan() {
+    if (!scanInProgress) return { ok: false, error: 'No library scan is in progress.' };
+    scanCancelRequested = true;
+    logAudit('library-cancel', 'Library scan cancellation requested');
+    return { ok: true };
+  }
+  function libraryScanStatus() {
+    return { scanning: scanInProgress, seen: scanProgress.seen, root: scanProgress.root };
+  }
   async function scanLibrary(rootInput) {
     if (scanInProgress) return { ok: false, error: 'A library scan is already in progress.' };
-    scanInProgress = true;
-    try { return await scanLibraryImpl(rootInput); } finally { scanInProgress = false; }
+    scanInProgress = true; scanCancelRequested = false;
+    scanProgress = { seen: 0, root: typeof rootInput === 'string' ? rootInput : null };
+    try { return await scanLibraryImpl(rootInput); }
+    finally { scanInProgress = false; scanCancelRequested = false; }
   }
   async function scanLibraryImpl(rootInput) {
     const v = core.validateLibraryRoot(
@@ -418,7 +475,7 @@ function createEngine(deps = {}) {
     const childMap = new Map();
     const childFor = name => {
       if (!childMap.has(name)) childMap.set(name, { name: core.cleanText(name, 200),
-        bytes: 0, files: 0, dirs: 0 });
+        bytes: 0, files: 0, dirs: 0, isFile: false });
       return childMap.get(name);
     };
     let seen = 0;
@@ -430,7 +487,10 @@ function createEngine(deps = {}) {
       try { entries = await readDirEntries(dir); }
       catch { raw.errorCount++; continue; }
       for (const entry of entries) {
+        if (scanCancelRequested) return { ok: false, cancelled: true,
+          error: 'Library scan cancelled. Nothing was modified.' };
         if (++seen > MAX_ENTRIES) { raw.truncated = true; stack.length = 0; break; }
+        scanProgress.seen = seen;
         if (seen % 5000 === 0) await new Promise(r => setImmediate(r)); // keep main responsive
         const childTop = depth === 0 ? entry.name : top;
         const full = dir === '/' ? '/' + entry.name : dir + '/' + entry.name;
@@ -456,6 +516,7 @@ function createEngine(deps = {}) {
           const bucket = raw.extensions[ext] || (raw.extensions[ext] = { files: 0, bytes: 0 });
           bucket.files++; bucket.bytes += size;
           const c = childFor(childTop || entry.name);
+          if (depth === 0) c.isFile = true;
           c.bytes += size; c.files++;
         }
       }
@@ -516,12 +577,11 @@ function createEngine(deps = {}) {
       const full = path.resolve(homeDir, rel);
       if (seenPaths.has(full)) continue;
       try {
-        const st = await lstat(full);
-        if (!st.isDirectory) continue;
-        // Dedupe symlink aliases (e.g. ~/.steam -> ~/.local/share/Steam):
-        // keep the first label for each real folder.
         let real = full;
-        try { real = await realpath(full); } catch {}
+        try { real = await realpath(full); } catch { continue; }
+        if (!core.validateLibraryRoot(real).ok) continue;
+        const st = await lstat(real);
+        if (!st.isDirectory) continue;
         if (seenPaths.has(real)) continue;
         seenPaths.add(full); seenPaths.add(real);
         found.push({ label, path: full });
@@ -577,10 +637,19 @@ function createEngine(deps = {}) {
       'so the recovery record is never overwritten.'] };
     if (busy) return { ok: false, errors: ['Another boost operation is in progress.'] };
     busy = true;
-    try { return await planBoostImpl(v); } finally { busy = false; }
+    try {
+      // Even if loadRecovery was skipped, a present-but-invalid journal
+      // blocks planning and is never silently discarded or overwritten.
+      if (journal && await refreshRecoveryFromJournal()) {
+        return { ok: false, errors: ['An interrupted boost session is waiting for recovery. ' +
+          'Restore the previous values or dismiss the recovery record before planning a new session, ' +
+          'so the recovery record is never overwritten.'] };
+      }
+      return await planBoostImpl(v);
+    } finally { busy = false; }
   }
   async function planBoostImpl(v) {
-    const snap = await snapshot({ forcePower: true });
+    const snap = await snapshot({ forcePower: true, peek: true });
     const processes = await listProcesses({ peek: true });
     const ancestors = await ancestorPids(processes);
     const t = tools();
@@ -640,7 +709,6 @@ function createEngine(deps = {}) {
 
   async function startSession(planId) {
     const record = plans.get(planId);
-    if (record) plans.delete(planId); // claim synchronously; cancel after this fails
     if (!record) return { ok: false, error: 'That plan is no longer available. Preview the plan again.' };
     if (now() > record.expiresAt) {
       plans.delete(planId);
@@ -650,19 +718,17 @@ function createEngine(deps = {}) {
     if (recovery) return { ok: false, error: 'An interrupted boost session is waiting for recovery. ' +
       'Restore the previous values or dismiss the recovery record first; nothing was changed.' };
     if (busy) return { ok: false, error: 'Another boost operation is in progress.' };
+    plans.delete(planId); // claim only after refusal checks pass
     busy = true;
     try {
-      // Even if loadRecovery was skipped, never overwrite a pending record.
-      if (journal) {
-        const pending = core.validateSessionJournal(await journal.read().catch(() => null));
-        if (pending) {
-          recovery = pending;
-          return { ok: false, error: 'An interrupted boost session is waiting for recovery. ' +
-            'Restore the previous values or dismiss the recovery record first; nothing was changed.' };
-        }
+      // Even if loadRecovery was skipped, never overwrite a pending or
+      // present-but-invalid record (fail closed, keep it for dismissal).
+      if (journal && await refreshRecoveryFromJournal()) {
+        return { ok: false, error: 'An interrupted boost session is waiting for recovery. ' +
+          'Restore the previous values or dismiss the recovery record first; nothing was changed.' };
       }
       // Rebuild against fresh state; any drift invalidates the preview.
-      const snap = await snapshot({ forcePower: true });
+      const snap = await snapshot({ forcePower: true, peek: true });
       const processes = await listProcesses({ peek: true });
       const ancestors = await ancestorPids(processes);
       const t = tools();
@@ -687,7 +753,8 @@ function createEngine(deps = {}) {
         try {
           await journal.write({ version: 1, startedAt: new Date(now()).toISOString(),
             previousGovernor: fresh.previous.governor,
-            previousProfile: fresh.previous.powerProfile, appliedTypes: [] });
+            previousProfile: fresh.previous.powerProfile,
+            appliedTypes: reversible.map(s => s.type) });
         } catch (e) {
           logAudit('journal-failed', 'Boost start refused: recovery journal could not be written',
             core.cleanText(e && e.message, 200));
@@ -710,9 +777,11 @@ function createEngine(deps = {}) {
           const parsed = statText ? core.parseProcStat(statText) : null;
           const current = parsed ? { ...parsed,
             uid: statusText ? core.parseProcStatus(statusText).uid : null } : null;
+          const freshAncestors = await ancestorPidsByWalk();
           const reason = !current ? 'Process already exited.'
             : current.startTime !== step.startTime ? 'Process identity changed (possible PID reuse).'
-            : core.closableReason(current, { uid, selfPid, ancestorPids: ancestors });
+            : current.comm !== step.comm ? 'Process identity changed (program changed since preview).'
+            : core.closableReason(current, { uid, selfPid, ancestorPids: freshAncestors });
           if (reason) {
             closeResults.push({ pid: step.pid, comm: step.comm, result: 'skipped', detail: reason });
             logAudit('close-skipped', `Did not close ${step.comm} (PID ${step.pid})`, reason);
@@ -728,7 +797,15 @@ function createEngine(deps = {}) {
             continue;
           }
           await sleep(deps.closeWaitMs != null ? deps.closeWaitMs : 600);
-          const still = processExists(step.pid);
+          let still = processExists(step.pid);
+          if (still) {
+            const stText = await readFile(`/proc/${step.pid}/stat`);
+            const stParsed = stText ? core.parseProcStat(stText) : null;
+            // Zombie, dead, or a reused PID (different startTime) all mean
+            // the signalled process itself has exited.
+            if (!stParsed || stParsed.state === 'Z' || stParsed.state === 'X' ||
+                stParsed.startTime !== step.startTime) still = false;
+          }
           closeResults.push({ pid: step.pid, comm: step.comm,
             result: still ? 'signalled-still-running' : 'closed',
             detail: still ? 'SIGTERM sent; the program is still running. GameBoostForge does not force-kill.' :
@@ -745,8 +822,16 @@ function createEngine(deps = {}) {
         if (r.code !== 0 || r.cancelled || r.timedOut || verifyError) {
           const message = verifyError || stepFailure(step, r);
           logAudit('boost-failed', 'Boost step failed; rolling back completed reversible steps', message);
-          const rollback = await applyRestoreSteps(
-            fresh.restoreSteps.filter(rs => rs.type === step.type || applied.some(a => a.type === rs.type)));
+          // Roll back completed steps always. For the failed step itself,
+          // only re-run its restore (another pkexec prompt for the governor)
+          // if reading back shows the value actually changed; a cancelled
+          // prompt that changed nothing must not prompt again.
+          const rollbackSteps = [];
+          for (const rs of fresh.restoreSteps) {
+            if (applied.some(a => a.type === rs.type)) rollbackSteps.push(rs);
+            else if (rs.type === step.type && await verifyStep(rs) !== null) rollbackSteps.push(rs);
+          }
+          const rollback = await applyRestoreSteps(rollbackSteps);
           if (!rollback.errors.length) await clearJournal();
           else if (journal) {
             // Surface persistent recovery instead of only a transient error.
@@ -793,13 +878,15 @@ function createEngine(deps = {}) {
         if (!session) return;
         session.restoreError = error;
         session.autoRestoreRetries = (session.autoRestoreRetries || 0) + 1;
-        if (session.autoRestoreRetries === 1 ||
-            session.autoRestoreRetries % 10 === 0) {
+        // F15: exponential backoff (30 s -> 10 min cap) so a failing
+        // restore never re-prompts mid-game every 30 seconds.
+        const delayMs = Math.min(30_000 * 2 ** (session.autoRestoreRetries - 1), 600_000);
+        if (session.autoRestoreRetries <= 5 || session.autoRestoreRetries % 5 === 0) {
           logAudit('auto-restore-retry',
-            `Auto-restore could not finish yet (attempt ${session.autoRestoreRetries}); retrying in 30 seconds`,
+            `Auto-restore could not finish yet (attempt ${session.autoRestoreRetries}); retrying in ${Math.round(delayMs / 1000)} seconds`,
             error);
         }
-        scheduleAutoRestore(30_000);
+        scheduleAutoRestore(delayMs);
       };
       endSession().then(r => { if (session) session.inAutoRestore = false; if (!r.ok) retry(r.error); })
         .catch(e => retry(core.cleanText(e && e.message, 300)));
@@ -844,23 +931,50 @@ function createEngine(deps = {}) {
     }
   }
   async function clearJournal() {
-    if (!journal) return;
-    try { await journal.clear(); } catch {}
-    recovery = null;
+    if (!journal) { recovery = null; return true; }
+    try { await journal.clear(); recovery = null; return true; }
+    catch (e) {
+      logAudit('journal-clear-failed', 'Recovery journal could not be cleared',
+        core.cleanText(e && e.message, 200));
+      return false;
+    }
   }
   let recovery = null;
   function recoveryStatus() {
     if (!recovery || session) return null;
-    return { startedAt: recovery.startedAt,
+    return { startedAt: recovery.startedAt, corrupt: !!recovery.corrupt,
       previousGovernor: recovery.previousGovernor,
       previousProfile: recovery.previousProfile,
       appliedTypes: recovery.appliedTypes.slice() };
   }
+  function corruptRecovery() {
+    return { version: 1, startedAt: null, previousGovernor: null,
+      previousProfile: null, appliedTypes: [], corrupt: true };
+  }
+  // Returns the recovery record now held (valid or corrupt), or null when
+  // no journal file exists. A present record that fails validation is
+  // corrupt: it blocks new sessions and is never silently discarded.
+  async function refreshRecoveryFromJournal() {
+    if (!journal) return recovery;
+    let raw;
+    try { raw = await journal.read(); }
+    catch (e) {
+      recovery = corruptRecovery();
+      logAudit('recovery-corrupt', 'Recovery journal is unreadable; new sessions are blocked until it is dismissed',
+        core.cleanText(e && e.message, 200));
+      return recovery;
+    }
+    if (raw == null) { recovery = null; return null; }
+    recovery = core.validateSessionJournal(raw) || corruptRecovery();
+    if (recovery.corrupt) {
+      logAudit('recovery-corrupt', 'Recovery journal record is invalid; new sessions are blocked until it is dismissed');
+    }
+    return recovery;
+  }
   async function loadRecovery() {
     if (!journal) return null;
-    try { recovery = core.validateSessionJournal(await journal.read()); }
-    catch { recovery = null; }
-    if (recovery) {
+    await refreshRecoveryFromJournal();
+    if (recovery && !recovery.corrupt) {
       logAudit('recovery-found',
         'An earlier boost session did not finish restoring (the app may have closed or crashed)',
         `Previous governor: ${recovery.previousGovernor || 'unchanged'}, ` +
@@ -870,6 +984,9 @@ function createEngine(deps = {}) {
   }
   async function recoverRestore() {
     if (!recovery) return { ok: false, error: 'No interrupted boost session needs recovery.' };
+    if (recovery.corrupt) return { ok: false, error: 'The crash-recovery record is unreadable (corrupt), ' +
+      'so restoring is unavailable and nothing was changed. Dismiss the record to continue; ' +
+      'current governor/profile values are left exactly as they are.' };
     if (session) return { ok: false, error: 'A boost session is already active.' };
     if (busy) return { ok: false, error: 'Another boost operation is in progress.' };
     busy = true;
@@ -877,9 +994,16 @@ function createEngine(deps = {}) {
       const t = tools(); const steps = [];
       const appliedTypes = recovery.appliedTypes || [];
       if (!appliedTypes.length) {
-        await clearJournal();
+        if (!await clearJournal()) return { ok: false, error: 'The recovery record could not be cleared; it may reappear on next start.' };
         logAudit('recovery-restored', 'Recovery record had no applied changes; nothing to restore');
         return { ok: true, restored: [] };
+      }
+      // A recorded applied type without its previous value is inconsistent:
+      // keep the record instead of clearing it and claiming success.
+      if ((appliedTypes.includes('governor') && !recovery.previousGovernor) ||
+          (appliedTypes.includes('power-profile') && !recovery.previousProfile)) {
+        return { ok: false, error: 'The recovery record is incomplete, so nothing was changed. ' +
+          'The record was kept; dismiss it only if current values are correct.' };
       }
       if (recovery.previousGovernor && appliedTypes.includes('governor')) {
         if (!t.pkexec || !t.cpupower) {
@@ -904,7 +1028,7 @@ function createEngine(deps = {}) {
         return { ok: false, error: 'Recovery restore did not complete: ' + errors.join(' ') +
           ' The recovery record was kept so you can retry.' };
       }
-      await clearJournal();
+      if (!await clearJournal()) return { ok: false, error: 'Values were restored, but the recovery record could not be cleared; it may reappear on next start.' };
       logAudit('recovery-restored', 'Interrupted boost session values were restored', applied.join(' | '));
       return { ok: true, restored: applied };
     } finally { busy = false; }
@@ -919,7 +1043,7 @@ function createEngine(deps = {}) {
     try {
     logAudit('recovery-dismissed',
       'Recovery record dismissed without restoring; current governor/profile values were left as they are');
-    await clearJournal();
+    if (!await clearJournal()) return { ok: false, error: 'The recovery record could not be cleared; it may reappear on next start.' };
     return { ok: true };
     } finally { busy = false; }
   }
@@ -962,13 +1086,16 @@ function createEngine(deps = {}) {
         return { ok: false, error: 'Restore did not complete: ' + session.restoreError +
           ' The session stays open so you can retry ending it.', session: sessionStatus() };
       }
-      try { session.after = resourceOf(await snapshot({ forcePower: true })); } catch { session.after = null; }
+      try { session.after = resourceOf(await snapshot({ forcePower: true, peek: true })); } catch { session.after = null; }
       session.state = 'completed';
       session.endedAt = new Date(now()).toISOString();
       session.endedAtMs = now();
       session.restoreError = null;
       lastSession = session; session = null;
-      await clearJournal();
+      if (!await clearJournal()) {
+        lastSession.journalWarning = 'Values were restored, but the recovery ' +
+          'record could not be cleared; it may reappear on next start.';
+      }
       logAudit('session-end', 'Boost session ended and previous values were restored',
         `Duration ${core.formatDuration((lastSession.endedAtMs - lastSession.startedAtMs) / 1000)}. ` +
         'Closed processes were not restarted.');
@@ -992,13 +1119,16 @@ function createEngine(deps = {}) {
       note: 'Generated locally by GameBoostForge. Readiness is a headroom indicator, not a benchmark or frame-rate prediction. No data was sent over the network to create this report.' };
   }
 
-  function killAllChildren() {
+  function killAllChildren(opts = {}) {
     for (const c of children) killGroup(c, 'SIGKILL');
     children.clear();
-    if (session && session.timer) { clearTimer(session.timer); session.timer = null; }
+    if (!opts.keepSessionTimer && session && session.timer) {
+      clearTimer(session.timer); session.timer = null;
+    }
   }
 
-  return { snapshot, scanLibrary, detectLibraries, scanDetectedLibrary,
+  return { snapshot, scanLibrary, cancelLibraryScan, libraryScanStatus,
+    detectLibraries, scanDetectedLibrary,
     loadRecovery, recoverRestore, dismissRecovery, recoveryStatus,
     planBoost, cancelPlan, cancelOperation,
     startSession, endSession, sessionStatus, buildReport, killAllChildren,

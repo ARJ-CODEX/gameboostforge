@@ -1,3 +1,14 @@
+# GameBoostForge 1.1.7 — Release Notes
+
+Release date: December 19, 2026
+Owner and author: A.R.J
+
+Recovery and safety release: corrupt or invalid crash-recovery records fail closed without false success, rollback after a cancelled step does not re-prompt when nothing changed, protected close-list coverage is broader, the navigation drawer scrolls at short heights, and auto-restore documentation matches exponential backoff.
+
+Assets: `GameBoostForge-1.1.7-linux-x86_64.AppImage`, `GameBoostForge-1.1.7-linux-amd64.deb`, and `SHA256SUMS`. Builds are **unsigned**; verify the checksums before running. Existing settings and user data are preserved.
+
+---
+
 # GameBoostForge 1.1.6 — Release Notes
 
 Release date: December 19, 2026

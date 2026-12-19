@@ -67,6 +67,8 @@ contextBridge.exposeInMainWorld('gameBoostForge', {
     games: [{ appid: '570', name: 'Example Game ' + HOSTILE, installDir: 'ExampleGame', sizeOnDisk: 9999000000 }],
     note: 'Read-only scan. Symbolic links are counted but never followed. Nothing was modified.' } }),
   libraryDetect: async () => [{ label: 'Steam library', path: '/home/user/.steam/steam/steamapps' }],
+  libraryCancelScan: async () => ({ ok: false, error: 'No library scan is in progress.' }),
+  libraryScanStatus: async () => ({ scanning: false, seen: 0, root: null }),
   libraryScanDetected: async () => ({ ok: true, library: {
     root: '/home/user/.steam/steam/steamapps', totalBytes: 2505000000, fileCount: 6, dirCount: 3,
     symlinkCount: 1, executableCount: 2, errorCount: 0, truncated: false,

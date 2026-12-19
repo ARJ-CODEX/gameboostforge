@@ -4,7 +4,7 @@
 const $ = id => document.getElementById(id);
 const api = window.gameBoostForge;
 let settings = { intervalMs: 3000, reducedMotion: false, heavyOnly: true };
-let timer = null, tickTimer = null, paused = false, busy = false, refreshQueued = false, activeOps = 0, libraryBusy = false, prevCloseCount = 0;
+let timer = null, tickTimer = null, paused = false, busy = false, refreshQueued = false, refreshQueuedForce = false, activeOps = 0, libraryBusy = false, prevCloseCount = 0;
 let lastSnap = null, currentView = 'overview';
 const viewStack = [];
 const closeSelection = new Map(); // pid -> {pid, startTime, comm}
@@ -176,7 +176,8 @@ document.addEventListener('keydown', e => {
         .filter(el => el.offsetParent !== null);
       if (items.length) {
         const first = items[0], last = items[items.length - 1];
-        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        if (!trap.contains(document.activeElement)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+        else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
         else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
       }
     }
@@ -242,17 +243,18 @@ function renderSnap(s) {
     $('statCards').innerHTML = nextCards;
     applyBarScales($('statCards'));
   }
-  $('gpuBody').innerHTML = s.gpus.length
+  const nextGpu = s.gpus.length
     ? s.gpus.map(g => `<div class="list-row"><div class="grow"><strong>${esc(g.name)}</strong><br>
         <span class="muted small">${esc(g.kind)} · ${esc(g.slot)}${g.discreteHint ? ' · discrete-class' : ''}</span></div></div>`).join('') +
       `<p class="muted small">Source: ${esc(s.gpuSource)}. Vulkan driver files present: ${esc(s.vulkanIcdCount)}` +
       (s.vulkanIcds.length ? ` (${s.vulkanIcds.map(esc).join(', ')})` : '') + '.</p>'
     : `<p>No graphics device was identified.</p><p class="muted small">Install lspci for device
        names. Vulkan driver files present: ${esc(s.vulkanIcdCount)}.</p>`;
+  if (nextGpu !== gpuSignature) { gpuSignature = nextGpu; $('gpuBody').innerHTML = nextGpu; }
   const toolLine = (name, present, purpose) =>
     `<div class="list-row"><div class="grow">${esc(name)}<br><span class="muted small">${esc(purpose)}</span></div>
      <span class="pill ${present ? 'up' : 'down'}">${present ? 'installed' : 'not installed'}</span></div>`;
-  $('powerBody').innerHTML =
+  const nextPower =
     `<dl class="kv">
        <dt>CPU governor</dt><dd>${esc(s.governor || 'not reported')}` +
        ((s.mixedGovernors || []).length > 1
@@ -265,6 +267,7 @@ function renderSnap(s) {
     toolLine('glxinfo', s.tools.glxinfo, 'OpenGL information tool (presence checked only)') +
     toolLine('cpupower + pkexec', s.tools.cpupower && s.tools.pkexec, 'Governor change with administrator approval') +
     toolLine('powerprofilesctl', s.tools.powerprofilesctl, 'Power profile control');
+  if (nextPower !== powerSignature) { powerSignature = nextPower; $('powerBody').innerHTML = nextPower; }
   const nextAdvice = JSON.stringify(s.advice || []);
   if (nextAdvice !== adviceSignature) {
     adviceSignature = nextAdvice;
@@ -324,7 +327,7 @@ function renderProcesses(s) {
   }
   const signature = JSON.stringify([query, heavyOnly, s.heavyCount, s.processCount, rows.map(p =>
     [p.pid, p.startTime, p.comm, p.cpuPercent, p.rssBytes, p.state,
-     p.closable, p.heavy, p.likelyGame, closeSelection.has(p.pid)])]);
+     p.closable, p.protectedReason, p.isSelf, p.heavy, p.likelyGame, closeSelection.has(p.pid)])]);
   if (signature === procSignature) { updateCloseListUi(); return; }
   procSignature = signature;
   const activeBox = document.activeElement && document.activeElement.classList &&
@@ -393,6 +396,7 @@ function snapshotLine(label, snap) {
     profile ${esc(snap.powerProfile || 'not reported')}</span></div></div>`;
 }
 function renderSession(session) {
+  document.body.classList.toggle('boost-active', !!(session && session.active));
   const badge = $('sessionBadge');
   if (session && session.active) {
     badge.textContent = session.state === 'restore-failed'
@@ -403,7 +407,7 @@ function renderSession(session) {
     $('planPanel').hidden = true;
     $('sessionState').textContent = session.state === 'restore-failed' ? 'Restore failed' : 'Active';
     sessionStartedAtMs = Date.now() - session.elapsedSec * 1000;
-    $('sessionBody').innerHTML =
+    const nextSessionBody =
       `<p class="muted small">Started ${esc(new Date(session.startedAt).toLocaleString('en-US'))}` +
       (session.autoRestoreMinutes ? ` · auto-restore after ${esc(session.autoRestoreMinutes)} minutes` : ' · manual end') + `</p>` +
       (session.restoreError ? `<p class="tool-result"><span class="error">${esc(session.restoreError)}</span></p>` : '') +
@@ -412,6 +416,7 @@ function renderSession(session) {
         `<div class="list-row"><div class="grow">${esc(c.comm)} (PID ${esc(c.pid)}) — ${esc(c.result)}<br>
          <span class="muted small">${esc(c.detail)}</span></div></div>`).join('') +
       snapshotLine('Before', session.before);
+    if (nextSessionBody !== sessionSignature) { sessionSignature = nextSessionBody; $('sessionBody').innerHTML = nextSessionBody; }
   } else {
     badge.textContent = 'No boost session';
     badge.className = 'pill boost-off';
@@ -443,12 +448,21 @@ function tickSessionTimer() {
 }
 
 /* ---------- Recovery banner ---------- */
+let recoveryCorrupt = false;
 function renderRecovery(recovery) {
   const banner = $('recoveryBanner');
+  recoveryCorrupt = !!(recovery && recovery.corrupt);
   if (!recovery) { banner.hidden = true; return; }
   banner.hidden = false;
-  $('recoveryText').textContent =
-    'An earlier boost session did not finish restoring its previous values ' +
+  // A corrupt record cannot be restored: hide/disable Restore so it can
+  // never claim a false success; Dismiss is the only way forward.
+  $('recoveryRestoreBtn').hidden = recoveryCorrupt;
+  $('recoveryRestoreBtn').disabled = recoveryCorrupt;
+  $('recoveryText').textContent = recovery.corrupt
+    ? 'The crash-recovery record is unreadable (corrupt), so new boost sessions ' +
+      'are blocked. Dismiss it to continue; current governor/profile values are ' +
+      'left exactly as they are. Restoring is unavailable for a corrupt record.'
+    : 'An earlier boost session did not finish restoring its previous values ' +
     '(the app may have closed or crashed). Previous CPU governor: ' +
     (recovery.previousGovernor || 'unchanged') + '; previous power profile: ' +
     (recovery.previousProfile || 'unchanged') +
@@ -457,28 +471,54 @@ function renderRecovery(recovery) {
     '. Restoring may ask for administrator approval.';
 }
 $('recoveryRestoreBtn').addEventListener('click', async () => {
+  activeOps++;
   $('recoveryRestoreBtn').disabled = true;
   $('recoveryDismissBtn').disabled = true;
   try {
     const r = await api.recoveryRestore();
     toast(r.ok ? 'Previous values were restored and verified.' : r.error);
   } catch (e) { toast(String(e && e.message || e)); }
-  finally { $('recoveryRestoreBtn').disabled = false;
+  finally { activeOps--; $('recoveryRestoreBtn').disabled = recoveryCorrupt;
     $('recoveryDismissBtn').disabled = false; refresh(true); }
 });
 $('recoveryDismissBtn').addEventListener('click', async () => {
+  activeOps++;
   $('recoveryDismissBtn').disabled = true;
   $('recoveryRestoreBtn').disabled = true;
   try {
     const r = await api.recoveryDismiss();
     toast(r.ok ? 'Recovery record dismissed. Current values were kept.' : r.error);
   } catch (e) { toast(String(e && e.message || e)); }
-  finally { $('recoveryDismissBtn').disabled = false;
-    $('recoveryRestoreBtn').disabled = false; }
+  finally { activeOps--; $('recoveryDismissBtn').disabled = false;
+    $('recoveryRestoreBtn').disabled = recoveryCorrupt; }
   refresh(true);
 });
 
 /* ---------- Library ---------- */
+let scanPollTimer = null;
+function showScanning() {
+  $('libraryBody').innerHTML = '<p class="muted" id="scanProgress">Scanning read-only…</p>' +
+    '<button class="btn ghost small" id="scanCancelBtn">Cancel scan</button>';
+  $('scanCancelBtn').addEventListener('click', async () => {
+    try { await api.libraryCancelScan(); } catch {}
+  });
+  clearInterval(scanPollTimer);
+  // The folder dialog runs before scanning starts, so "not scanning" at
+  // first is expected: only stop polling after a scan was seen running.
+  let sawScanning = false;
+  scanPollTimer = setInterval(async () => {
+    try {
+      const st = await api.libraryScanStatus();
+      const el = $('scanProgress');
+      if (st && st.scanning) {
+        sawScanning = true;
+        if (el) el.textContent =
+          'Scanning read-only… ' + Number(st.seen || 0).toLocaleString('en-US') + ' items checked.';
+      } else if (sawScanning) stopScanPoll();
+    } catch { stopScanPoll(); }
+  }, 700);
+}
+function stopScanPoll() { clearInterval(scanPollTimer); scanPollTimer = null; }
 function renderLibrary(lib) {
   $('libraryBody').innerHTML =
     `<dl class="kv">
@@ -491,16 +531,16 @@ function renderLibrary(lib) {
        ${lib.truncated ? '<dt>Completeness</dt><dd>Scan stopped at the safety cap; totals are a lower bound.</dd>' : ''}
        ${lib.errorCount ? `<dt>Unreadable items</dt><dd>${esc(lib.errorCount)}</dd>` : ''}
      </dl>` +
-    ((lib.games || []).length ? `<h3>Installed games (from manifests)</h3>
+    ((lib.games || []).length ? `<h3>Installed games (from manifests)${lib.games.length > 100 ? ` — showing first 100 of ${lib.games.length}` : ''}</h3>
       <div class="table-wrap"><table>
       <thead><tr><th>Game</th><th>Size on disk</th><th>Install folder</th></tr></thead>
       <tbody>${lib.games.slice(0, 100).map(g => `<tr><td class="name">${esc(g.name)}</td>
         <td>${g.sizeOnDisk ? esc(fmtBytes(g.sizeOnDisk)) : 'not reported'}</td>
         <td>${esc(g.installDir || '')}</td></tr>`).join('')}</tbody></table></div>` : '') +
-    `<h3>Largest top-level folders</h3>` +
+    `<h3>Largest top-level items${lib.children.length > 50 ? ` — showing first 50 of ${lib.children.length}` : ''}</h3>` +
     (lib.children.length ? `<div class="table-wrap"><table>
-      <thead><tr><th>Folder</th><th>Size</th><th>Files</th><th>Subfolders</th></tr></thead>
-      <tbody>${lib.children.slice(0, 50).map(c => `<tr><td class="name">${esc(c.name)}</td>
+      <thead><tr><th>Item</th><th>Size</th><th>Files</th><th>Subfolders</th></tr></thead>
+      <tbody>${lib.children.slice(0, 50).map(c => `<tr><td class="name">${esc(c.name)}${c.isFile ? ' (file)' : ''}</td>
         <td>${esc(fmtBytes(c.bytes))}</td><td>${esc(c.files.toLocaleString('en-US'))}</td>
         <td>${esc(c.dirs.toLocaleString('en-US'))}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="muted">This folder contains no files.</p>') +
@@ -522,14 +562,15 @@ async function loadDetectedLibraries() {
       btn.addEventListener('click', async () => {
         if (libraryBusy) return; libraryBusy = true; activeOps++;
         btn.disabled = true;
-        $('libraryBody').innerHTML = '<p class="muted">Scanning read-only…</p>';
+        showScanning();
         try {
           const r = await api.libraryScanDetected(btn.dataset.path);
-          if (!r.ok) $('libraryBody').innerHTML = `<p class="tool-result"><span class="error">${esc(r.error)}</span></p>`;
+          if (r.cancelled || r.canceled) $('libraryBody').innerHTML = '<p class="muted">Library scan cancelled. Nothing was modified.</p>';
+          else if (!r.ok) $('libraryBody').innerHTML = `<p class="tool-result"><span class="error">${esc(r.error)}</span></p>`;
           else { renderLibrary(r.library); toast('Library scan complete. Nothing was modified.'); }
         } catch (e) {
           $('libraryBody').innerHTML = `<p class="tool-result"><span class="error">${esc(e && e.message || e)}</span></p>`;
-        } finally { libraryBusy = false; activeOps--; btn.disabled = false; }
+        } finally { stopScanPoll(); libraryBusy = false; activeOps--; btn.disabled = false; }
       }));
   } catch {
     $('detectedLibraries').innerHTML = '<p class="muted small">Library detection is unavailable; choose a folder manually.</p>';
@@ -538,16 +579,17 @@ async function loadDetectedLibraries() {
 $('libraryBtn').addEventListener('click', async () => {
   if (libraryBusy) return; libraryBusy = true; activeOps++;
   $('libraryBtn').disabled = true;
-  $('libraryBody').innerHTML = '<p class="muted">Scanning read-only…</p>';
+  showScanning();
   try {
     const r = await api.libraryPickScan();
+    if (r.cancelled) { $('libraryBody').innerHTML = '<p class="muted">Library scan cancelled. Nothing was modified.</p>'; return; }
     if (r.canceled) { $('libraryBody').innerHTML = '<p class="muted">Folder selection cancelled. Nothing was scanned.</p>'; return; }
     if (!r.ok) { $('libraryBody').innerHTML = `<p class="tool-result"><span class="error">${esc(r.error)}</span></p>`; return; }
     renderLibrary(r.library);
     toast('Library scan complete. Nothing was modified.');
   } catch (e) {
     $('libraryBody').innerHTML = `<p class="tool-result"><span class="error">${esc(e && e.message || e)}</span></p>`;
-  } finally { libraryBusy = false; activeOps--; $('libraryBtn').disabled = false; }
+  } finally { stopScanPoll(); libraryBusy = false; activeOps--; $('libraryBtn').disabled = false; }
 });
 
 /* ---------- Boost plan / confirm / end ---------- */
@@ -564,6 +606,7 @@ $('previewBtn').addEventListener('click', async () => {
     $('planResult').innerHTML = '<span class="error">The close list is empty. Select programs in Heavy Processes, or untick "Close selected programs".</span>';
     return;
   }
+  activeOps++;
   $('previewBtn').disabled = true;
   $('planResult').textContent = 'Building exact plan from current system state…';
   try {
@@ -590,7 +633,7 @@ $('previewBtn').addEventListener('click', async () => {
     $('planCancelBtn').focus();
   } catch (e) {
     $('planResult').innerHTML = `<span class="error">${esc(e && e.message || e)}</span>`;
-  } finally { $('previewBtn').disabled = false; }
+  } finally { activeOps--; $('previewBtn').disabled = false; }
 });
 $('planConfirmCheck').addEventListener('change', () => {
   $('planConfirmBtn').disabled = !$('planConfirmCheck').checked;
@@ -611,6 +654,7 @@ $('planConfirmBtn').addEventListener('click', async () => {
   $('previewBtn').disabled = true;
   $('cancelOperationBtn').hidden = false;
   $('sessionPanel').hidden = false;
+  $('endSessionBtn').disabled = true;
   $('planResult').textContent = 'Starting session… administrator approval may be requested.';
   try {
     const r = await api.boostStart(planId);
@@ -628,12 +672,14 @@ $('planConfirmBtn').addEventListener('click', async () => {
   } finally {
     activeOps--;
     $('previewBtn').disabled = false;
+    $('endSessionBtn').disabled = false;
     $('cancelOperationBtn').hidden = true;
     await refresh(true);
     if (ignitePending) { ignitePending = false; if (currentView === 'boost' && !$('sessionPanel').hidden) igniteBoost(); }
   }
 });
 $('endSessionBtn').addEventListener('click', async () => {
+  activeOps++;
   $('endSessionBtn').disabled = true;
   $('cancelOperationBtn').hidden = false;
   try {
@@ -642,6 +688,7 @@ $('endSessionBtn').addEventListener('click', async () => {
     else toast('Session ended. Previous values were restored.');
   } catch (e) { toast(String(e && e.message || e)); }
   finally {
+    activeOps--;
     $('endSessionBtn').disabled = false;
     $('cancelOperationBtn').hidden = true;
     refresh(true);
@@ -670,11 +717,13 @@ async function loadAudit() {
 }
 $('refreshAudit').addEventListener('click', loadAudit);
 async function exportReport(kind) {
+  activeOps++;
   try {
     const r = await api.exportReport(kind);
     if (r.ok) toast(`Report exported to ${r.filePath}`);
     else if (!r.canceled) toast(r.error || 'Export failed.');
   } catch (e) { toast(String(e && e.message || e)); }
+  finally { activeOps--; }
 }
 $('exportText').addEventListener('click', () => exportReport('text'));
 $('exportJson').addEventListener('click', () => exportReport('json'));
@@ -683,13 +732,15 @@ $('githubBtn').addEventListener('click', () => api.openGithub());
 /* ---------- Guide, settings, sampling loop ---------- */
 $('guideBody').innerHTML = (window.GAMEBOOSTFORGE_GUIDE || []).map(([title, body]) =>
   `<div class="guide-item"><h3>${esc(title)}</h3><p>${esc(body)}</p></div>`).join('');
+let settingsAppliedOnce = false;
 function applySettings(s) {
   settings = s;
   document.body.classList.toggle('reduced-motion', !!s.reducedMotion);
   if (s.reducedMotion) stopSparks();
   $('optMotion').checked = !!s.reducedMotion;
   $('optHeavyOnly').checked = s.heavyOnly !== false;
-  $('heavyOnlyToggle').checked = s.heavyOnly !== false;
+  if (!settingsAppliedOnce) $('heavyOnlyToggle').checked = s.heavyOnly !== false;
+  settingsAppliedOnce = true;
   $('interval').value = String(s.intervalMs);
 }
 $('saveSettings').addEventListener('click', async () => {
@@ -703,7 +754,8 @@ $('saveSettings').addEventListener('click', async () => {
   } catch (e) { $('settingsMsg').textContent = String(e && e.message || e); }
 });
 async function refresh(force) {
-  if (document.hidden || (paused && !force)) return;
+  if (document.hidden) { if (force) refreshQueuedForce = true; return; }
+  if (paused && !force) return;
   if (busy) { if (force) refreshQueued = true; return; }
   busy = true;
   try { renderSnap(await api.snapshot()); }
@@ -726,7 +778,8 @@ document.addEventListener('visibilitychange', () => {
     stopSparks();
     if (scoreFrame) { cancelAnimationFrame(scoreFrame); scoreFrame = null;
       if (lastSnap) setScoreVisual(lastSnap.readiness.score); }
-  } else refresh(false);
+  } else if (refreshQueuedForce) { refreshQueuedForce = false; refresh(true); }
+  else refresh(false);
 });
 window.addEventListener('pagehide', () => {
   stopSparks();

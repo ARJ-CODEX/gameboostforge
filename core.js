@@ -147,7 +147,7 @@ function parsePowerProfilesList(text) {
 /* ---------- Process safety: critical blocklist + closable rules ---------- */
 const CRITICAL_COMMS = new Set([
   'init', 'systemd', 'kthreadd', 'dbus-daemon', 'dbus-broker', 'polkitd',
-  'gnome-shell', 'kwin_wayland', 'kwin_x11', 'Xorg', 'Xwayland', 'pipewire',
+  'gnome-shell', 'kwin_wayland', 'kwin_x11', 'X', 'Xorg', 'Xwayland', 'pipewire',
   'wireplumber', 'pulseaudio', 'NetworkManager', 'gdm', 'gdm3', 'sddm',
   'lightdm', 'login', 'sshd', 'cron', 'rsyslogd', 'udevd', 'systemd-udevd',
   'systemd-logind', 'systemd-journal', 'systemd-journald', 'systemd-resolved',
@@ -164,12 +164,22 @@ const CRITICAL_COMMS = new Set([
   'lxqt-session', 'budgie-wm', 'pantheon', 'wingpanel', 'docky', 'plank',
   'gnome-session-b', 'gamescope', 'cosmic-comp', 'niri', 'ksmserver', 'cage',
   'xdg-desktop-por', 'gnome-keyring-d', 'cosmic-session', 'startlxqt',
+  'pipewire-pulse', 'ssh-agent', 'gpg-agent', 'at-spi-bus-laun', 'gvfsd',
+  'ibus-daemon', 'xdg-document-po', 'xdg-permission-', 'at-spi2-registr',
+  'dconf-service', 'evolution-sourc', 'goa-daemon', 'gvfs-udisks2-vo',
+  // F3: Xfce/MATE/Cinnamon file managers, WMs, settings daemons, terminals
+  'xfwm4', 'xfdesktop', 'xfsettingsd', 'xfce4-power-man', 'marco', 'compiz',
+  'nemo', 'caja', 'thunar', 'pcmanfm', 'pcmanfm-qt', 'kded5', 'kded6',
+  'gnome-terminal', 'gnome-terminal-', 'gnome-control-c', 'gnome-settings-',
+  'cinnamon-settin', 'mate-settings-d', 'lxqt-config', 'budgie-daemon',
+  'io.elementary.w', 'pantheon-files', 'nautilus', 'dolphin', 'konqueror',
 ]);
 function isCriticalComm(comm) {
   const c = String(comm || '');
   return CRITICAL_COMMS.has(c) || /^systemd-/.test(c) || /^\[.*\]$/.test(c) ||
     /^kworker\//.test(c) || /^migration\//.test(c) ||
-    /^polkit-.*agent/.test(c) || /-session$/.test(c) || /^(kwin|mutter)/.test(c);
+    /^polkit-.*agent/.test(c) || /-session$/.test(c) || /^(kwin|mutter)/.test(c) ||
+    /^(gsd-|kded\d|xfce4-|mate-|lxqt-|budgie-|gnome-terminal|cinnamon-)/.test(c);
 }
 /* Returns null when the process may be offered for closing, otherwise the
    exact human-readable reason it is protected. Fail-closed on every doubt. */
@@ -177,6 +187,8 @@ function closableReason(proc, ctx) {
   const c = ctx || {};
   if (!proc || !Number.isInteger(proc.pid)) return 'Unknown process.';
   if (proc.pid <= 2) return 'System process (protected).';
+  if (proc.ppid === 2) return 'Kernel thread (protected).';
+  if (c.uid === 0) return 'Close list is disabled when running as root (protected).';
   if (proc.pid === c.selfPid) return 'This is GameBoostForge itself (protected).';
   if (Array.isArray(c.ancestorPids) && c.ancestorPids.includes(proc.pid)) {
     return 'Ancestor of GameBoostForge (protected).';
@@ -185,6 +197,8 @@ function closableReason(proc, ctx) {
   if (proc.uid !== c.uid) return 'Owned by another user (protected).';
   if (isCriticalComm(proc.comm)) return 'Critical system or desktop process (protected).';
   if (proc.state === 'Z') return 'Already finished (zombie); nothing to close.';
+  if (proc.state === 'X' || proc.state === 'x')
+    return 'Already finished (dead); nothing to close.';
   if (proc.state === 'D') return 'Waiting on uninterruptible I/O; closing is not offered.';
   if (!Number.isFinite(proc.startTime)) return 'Start time could not be verified (protected).';
   if (!proc.comm) return 'Process name could not be verified (protected).';
@@ -532,8 +546,8 @@ function buildReportText(report) {
 function parseSteamManifest(text) {
   const s = String(text || '').slice(0, 262144);
   const get = key => {
-    const m = s.match(new RegExp('"' + key + '"\\s+"([^"]{0,300})"', 'i'));
-    return m ? cleanText(m[1], 200) : null;
+    const m = s.match(new RegExp('"' + key + '"\\s+"((?:\\\\.|[^"\\\\]){0,300})"', 'i'));
+    return m ? cleanText(m[1].replace(/\\(.)/g, '$1'), 200) : null;
   };
   const appid = get('appid');
   const name = get('name');
@@ -605,11 +619,14 @@ function readinessAdvice(input) {
       detail: `Different CPU policies use different governors (${mixedGovernors.join(', ')}). ` +
         'GameBoostForge will not flatten them into one value it cannot restore exactly, ' +
         'so the governor step is refused; the power profile and close list still work.' });
-  } else if (i.governor && i.governor !== 'performance') {
+  } else if ((i.governor && i.governor !== 'performance') ||
+      (i.powerProfile && i.powerProfile !== 'performance')) {
+    const parts = [];
+    if (i.governor) parts.push(`CPU governor is "${i.governor}"`);
+    if (i.powerProfile) parts.push(`power profile is "${i.powerProfile}"`);
     out.push({ level: 'info', title: 'Power settings are not at performance',
-      detail: `CPU governor is "${i.governor}"` +
-        (i.powerProfile ? ` and the power profile is "${i.powerProfile}"` : '') +
-        '. A boost session can raise both temporarily and restores them afterwards.' });
+      detail: parts.join(' and ') +
+        '. A boost session can raise the non-performance setting temporarily and restores it afterwards.' });
   }
   if (!out.length) {
     out.push({ level: 'ok', title: 'Nothing obvious to fix',

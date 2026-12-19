@@ -2,7 +2,7 @@
 
 FORGE brand. Owner and author: A.R.J. Official GitHub: https://github.com/ARJ-CODEX — repository: https://github.com/ARJ-CODEX/gameboostforge
 
-Owner: A.R.J · Brand: FORGE · Version: 1.1.6 · Platform: Linux (Ubuntu-style desktops)
+Owner: A.R.J · Brand: FORGE · Version: 1.1.7 · Platform: Linux (Ubuntu-style desktops)
 
 GameBoostForge measures how ready your computer is for a gaming session and can apply a
 temporary, reversible boost session — with an exact preview before anything changes and
@@ -25,8 +25,9 @@ automatic restore of previous values when the session ends. It works fully offli
   load, heavy processes, CPU governor, and power profile — each component scored and
   explained in plain language.
 - **Heavy processes** sorted by CPU then memory, with a protected close list: only your own
-  programs can be selected; system/desktop processes, other users' processes, ancestors of
-  GameBoostForge, and GameBoostForge itself can never be selected.
+  programs can be selected; known system/desktop processes, other users' processes, ancestors of
+  GameBoostForge, and GameBoostForge itself are protected and cannot be selected;
+  anything whose owner or identity cannot be verified is protected too.
 - **Before you play checklist**: swap-in-use, on-battery, hot thermal zone, low free disk
   space, heavy programs, and below-performance power settings — advice only, nothing changed.
 - **Game library scan**: known library folders (Steam native/Flatpak/Snap, Heroic, Lutris,
@@ -73,8 +74,8 @@ automatic restore of previous values when the session ends. It works fully offli
 
 Release assets (unsigned — verify `SHA256SUMS` first):
 
-- `GameBoostForge-1.1.6-linux-x86_64.AppImage` — make executable and run.
-- `GameBoostForge-1.1.6-linux-amd64.deb` — install with your package manager.
+- `GameBoostForge-1.1.7-linux-x86_64.AppImage` — make executable and run.
+- `GameBoostForge-1.1.7-linux-amd64.deb` — install with your package manager.
 
 Optional system tools are detected when present and never installed for you: `lspci`
 (graphics names), `glxinfo` / `vulkaninfo` (presence reporting), `cpupower` + `pkexec`
@@ -100,10 +101,16 @@ Proprietary A.R.J license — see `LICENSE`. Copyright (c) A.R.J. All rights res
 
 ## Download
 
-GameBoostForge 1.1.6 for Linux x86-64 (AppImage and `.deb`, unsigned) is published by
+GameBoostForge 1.1.7 for Linux x86-64 (AppImage and `.deb`, unsigned) is published by
 A.R.J at https://github.com/ARJ-CODEX/gameboostforge/releases — download the
-`GameBoostForge-1.1.6-linux-x86_64.AppImage` or `GameBoostForge-1.1.6-linux-amd64.deb` asset
+`GameBoostForge-1.1.7-linux-x86_64.AppImage` or `GameBoostForge-1.1.7-linux-amd64.deb` asset
 and verify it against the release `SHA256SUMS` file before running.
+
+AppImage note: on Ubuntu 24.04 and newer the AppImage needs FUSE 2
+(`sudo apt install libfuse2t64`), or run it with `--appimage-extract-and-run`.
+The `.deb` declares both pre- and post-t64 library names
+(`libasound2 | libasound2t64`, `libgtk-3-0 | libgtk-3-0t64`,
+`libatspi2.0-0 | libatspi2.0-0t64`) so it installs on either generation.
 
 ## Closing the app
 

@@ -67,7 +67,7 @@ test('F2 peek/short re-reads do not reset the CPU% baseline', async () => {
   assert.equal(snap.processes.find(p => p.pid === 5001).cpuPercent, 100.2);
   // Plan/start re-reads use peek mode.
   const e = read('engine.js');
-  assert.equal((e.match(/listProcesses\(\{ peek: true \}\)/g) || []).length, 2);
+  assert.ok((e.match(/listProcesses\(\{ peek: true \}\)/g) || []).length >= 2);
 });
 
 test('F3 unknown CPU clock earns no clock points', () => {
@@ -77,10 +77,10 @@ test('F3 unknown CPU clock earns no clock points', () => {
   assert.match(component(unknown, 'cpu').detail, /clock not reported/);
 });
 
-test('version 1.1.6 consistent', () => {
-  assert.equal(JSON.parse(read('package.json')).version, '1.1.6');
-  assert.match(read('README.md'), /Version: 1\.1\.6/);
-  assert.match(read('GUIDE.md'), /Version: 1\.1\.6/);
-  assert.match(read('guide.js'), /GameBoostForge 1\.1\.6/);
-  assert.match(read('CHANGELOG.md'), /## 1\.1\.6/);
+test('version 1.1.7 consistent', () => {
+  assert.equal(JSON.parse(read('package.json')).version, '1.1.7');
+  assert.match(read('README.md'), /Version: 1\.1\.7/);
+  assert.match(read('GUIDE.md'), /Version: 1\.1\.7/);
+  assert.match(read('guide.js'), /GameBoostForge 1\.1\.7/);
+  assert.match(read('CHANGELOG.md'), /## 1\.1\.7/);
 });

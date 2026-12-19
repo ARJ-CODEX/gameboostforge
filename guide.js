@@ -64,8 +64,8 @@ window.GAMEBOOSTFORGE_GUIDE = [
    'retry; GameBoostForge never claims a restore that did not happen. Every change is read back ' +
    'and treated as failed if the system does not show the requested value. A recovery journal ' +
    'of previous values is written before the first change; while recovery is waiting, a new ' +
-   'session is refused so the record is never overwritten, and auto-restore retries every ' +
-   '30 seconds with a visible error. If the app or computer stops ' +
+   'session is refused so the record is never overwritten, and auto-restore retries with ' +
+   'exponential backoff (30 seconds, doubling up to 10 minutes) with a visible error. If the app or computer stops ' +
    'mid-session, the next start offers to restore them. Mixed per-CPU governors are refused ' +
    'with an explanation instead of being flattened.'],
   ['Audit log and reports',
@@ -86,7 +86,7 @@ window.GAMEBOOSTFORGE_GUIDE = [
    'Plan refused as stale: system state changed after preview; preview again and confirm the ' +
    'fresh plan.'],
   ['Platform notes',
-   'GameBoostForge 1.1.6 is a Linux desktop app for Ubuntu-style systems, delivered as an ' +
+   'GameBoostForge 1.1.7 is a Linux desktop app for Ubuntu-style systems, delivered as an ' +
    'AppImage and a .deb package. Both are unsigned; verify the SHA256SUMS file that ships with ' +
    'the release. Optional tools (lspci, glxinfo, vulkaninfo, cpupower, pkexec, ' +
    'powerprofilesctl) are detected when present and are never installed for you.'],

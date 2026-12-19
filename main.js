@@ -22,10 +22,12 @@ function writeJsonAtomic(file, value) {
   const next = prev.catch(() => {}).then(async () => {
     await fsp.mkdir(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`;
-    const fh = await fsp.open(tmp, 'w', 0o600);
-    try { await fh.writeFile(JSON.stringify(value, null, 2)); await fh.sync(); }
-    finally { await fh.close(); }
-    await fsp.rename(tmp, file);
+    try {
+      const fh = await fsp.open(tmp, 'w', 0o600);
+      try { await fh.writeFile(JSON.stringify(value, null, 2)); await fh.sync(); }
+      finally { await fh.close(); }
+      await fsp.rename(tmp, file);
+    } catch (e) { try { await fsp.unlink(tmp); } catch {} throw e; }
     // fsync the directory so the rename (e.g. the crash-recovery journal)
     // survives power loss, not just process crash.
     try { const dh = await fsp.open(path.dirname(file), 'r'); await dh.sync(); await dh.close(); } catch {}
@@ -49,11 +51,19 @@ function journalPath() { return path.join(app.getPath('userData'), 'session-jour
 const engine = createEngine({
   journal: {
     read: async () => {
-      try { return JSON.parse(await fsp.readFile(journalPath(), 'utf8')); }
-      catch { return null; }
+      let text;
+      try { text = await fsp.readFile(journalPath(), 'utf8'); }
+      catch (e) { if (e && e.code === 'ENOENT') return null; throw e; }
+      return JSON.parse(text); // corrupt JSON throws: never silently discarded
     },
     write: value => writeJsonAtomic(journalPath(), value),
-    clear: async () => { try { await fsp.unlink(journalPath()); } catch {} },
+    clear: async () => {
+      try { await fsp.unlink(journalPath()); }
+      catch (e) { if (!e || e.code !== 'ENOENT') throw e; }
+      // fsync the directory so the deletion survives power loss too.
+      try { const dh = await fsp.open(path.dirname(journalPath()), 'r');
+        await dh.sync(); await dh.close(); } catch {}
+    },
   },
   onAudit: (_entry, all) => {
     clearTimeout(auditWriteTimer);
@@ -98,7 +108,10 @@ const arjCleanupBeforeExit = async () => {
     }
     clearTimeout(auditWriteTimer);
     try { await writeJsonAtomic(auditPath(), engine.auditLog()); } catch {}
-    engine.killAllChildren();
+    // If restore failed the user may choose Stay: keep auto-restore timer.
+    engine.killAllChildren({ keepSessionTimer: !result.ok });
+    // One-shot: never reset here. The close guard resets only if the user
+    // explicitly chooses Stay, so Exit-anyway cannot re-enter restore.
     return result;
   };
 async function arjRendererCloseState(target) {
@@ -154,7 +167,7 @@ function installCloseGuard(target) {
             detail: cleanup.error + '\n\nStay to retry ending the session, or Exit anyway. ' +
               'A recovery record is kept so the next start can restore.',
             buttons: ['Stay', 'Exit anyway'], defaultId: 0, cancelId: 0, noLink: true });
-          if (again.response !== 1) return;
+          if (again.response !== 1) { quitRestoreAttempted = false; return; }
         }
         arjAllowClose = true;
         if (!target.isDestroyed()) target.close();
@@ -218,6 +231,8 @@ else {
       return engine.scanLibrary(picked.filePaths[0]);
     }));
     ipcMain.handle('gbf:library-detect', guard(() => engine.detectLibraries()));
+    ipcMain.handle('gbf:library-cancel-scan', guard(() => engine.cancelLibraryScan()));
+    ipcMain.handle('gbf:library-scan-status', guard(() => engine.libraryScanStatus()));
     ipcMain.handle('gbf:library-scan-detected', guard(input => engine.scanDetectedLibrary(input)));
     ipcMain.handle('gbf:recovery-restore', guard(() => engine.recoverRestore()));
     ipcMain.handle('gbf:recovery-dismiss', guard(() => engine.dismissRecovery()));
@@ -251,6 +266,7 @@ else {
       const body = kind === 'json' ? JSON.stringify(report, null, 2) + '\n'
         : core.buildReportText(report);
       await fsp.writeFile(filePath, body, { encoding: 'utf8', mode: 0o600 });
+      try { await fsp.chmod(filePath, 0o600); } catch {}
       engine.logAudit('export', `Report exported (${kind})`, path.basename(filePath));
       return { ok: true, filePath };
     }));
@@ -264,8 +280,8 @@ let quitRestoreAttempted = false;
 let auditFlushed = false;
 async function flushAudit() {
   clearTimeout(auditWriteTimer);
-  try { await writeJsonAtomic(auditPath(), engine.auditLog()); } catch {}
-  auditFlushed = true;
+  try { await writeJsonAtomic(auditPath(), engine.auditLog()); auditFlushed = true; }
+  catch { auditFlushed = false; }
 }
 app.on('before-quit', event => {
   if (!gotLock) return; // second instance must never flush empty audit/settings
@@ -277,17 +293,20 @@ app.on('before-quit', event => {
     quitRestoreAttempted = true;
     event.preventDefault();
     engine.logAudit('app-quit', 'Quit requested during an active boost session; attempting to restore previous values first');
+    // One-shot quit restore (F1): the flag is never reset on failure and
+    // app.exit() skips before-quit, so a failing restore can never loop
+    // into endless administrator prompts. Recovery record stays for retry.
     engine.endSession()
       .then(r => { if (!r.ok) engine.logAudit('app-quit-restore-failed',
         'Quit restore did not complete; recovery record kept for next start', r.error || ''); })
       .catch(e => engine.logAudit('app-quit-restore-failed',
         'Quit restore failed; recovery record kept for next start', String(e && e.message || e)))
-      .finally(async () => { await flushAudit(); engine.killAllChildren(); app.quit(); });
+      .finally(async () => { await flushAudit(); engine.killAllChildren(); app.exit(0); });
     return;
   }
   if (!auditFlushed) {
     event.preventDefault();
-    flushAudit().finally(() => { engine.killAllChildren(); app.quit(); });
+    flushAudit().finally(() => { engine.killAllChildren(); app.exit(0); });
     return;
   }
   engine.killAllChildren();

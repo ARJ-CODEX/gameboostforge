@@ -25,7 +25,7 @@ input[type=search]{flex:1;min-width:220px}
   transition:transform .15s ease,background .15s ease,border-color .15s ease}
 .btn:hover{border-color:var(--gold);transform:translateY(-1px)}
 .btn.primary{background:linear-gradient(180deg,#f0c04a,#c98f1d);color:#1a1206;border-color:#8a6410;font-weight:700}
-.btn.danger{background:linear-gradient(180deg,var(--red2),#a8121c);color:#fff;border-color:#6d0a11;font-weight:700}
+.btn.danger{background:linear-gradient(180deg,#c21825,#8f0f18);color:#fff;border-color:#6d0a11;font-weight:700}
 .btn.ghost{background:transparent}
 .btn.small{min-height:38px;padding:7px 12px;font-size:14px}
 .btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
@@ -33,6 +33,7 @@ input[type=search]{flex:1;min-width:220px}
 .live{width:12px;height:12px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok)}
 .live.paused{background:var(--red);box-shadow:0 0 8px var(--red)}
 .drawer{position:fixed;top:0;left:0;bottom:0;width:264px;z-index:50;padding:76px 14px 18px;
+  overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;
   background:linear-gradient(180deg,#16161b,#0c0c0f);border-right:1px solid var(--line);
   display:flex;flex-direction:column;gap:6px;animation:slideIn .22s ease}
 .drawer[hidden]{display:none}
@@ -79,7 +80,7 @@ canvas{width:100%;display:block;background:#101014;border:1px solid var(--line);
 table{width:100%;border-collapse:collapse;font-size:15px}
 th,td{padding:10px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
 td.name{white-space:normal;overflow-wrap:anywhere;min-width:150px}
-tbody tr{cursor:pointer}tbody tr:hover{background:var(--surface2)}
+tbody tr:hover{background:var(--surface2)}
 tbody tr.selected{background:#26200f;outline:1px solid var(--gold)}
 .th-btn{background:none;border:none;color:var(--gold2);font:inherit;font-weight:700;cursor:pointer;padding:6px}
 .pill{display:inline-block;padding:2px 9px;border-radius:99px;border:1px solid var(--line);font-size:13px}
@@ -110,7 +111,7 @@ tbody tr.selected{background:#26200f;outline:1px solid var(--gold)}
 }
 body.reduced-motion *,body.reduced-motion *::before,body.reduced-motion *::after{
   animation:none!important;transition:none!important}
-/* NetworkForge additions by A.R.J */
+/* GameBoostForge additions by A.R.J */
 .drawer-head{display:flex;align-items:center;justify-content:space-between;color:var(--gold2);
   font-weight:700;font-size:18px;padding:4px 4px 12px}
 
@@ -325,3 +326,8 @@ pre,code{overflow-wrap:anywhere}
 
 .close-check{width:24px;height:24px;accent-color:var(--red)}
 body.lock-scroll{overflow:hidden}
+
+/* F14: decorative infinite animations pause during an active boost. */
+body.boost-active .live,body.boost-active .score-orbit,
+body.boost-active .pill.boost-on,body.boost-active .boost-charge i{
+  animation-play-state:paused}

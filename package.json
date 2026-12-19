@@ -5,16 +5,16 @@
     "asar": true,
     "deb": {
       "depends": [
-        "libgtk-3-0",
+        "libgtk-3-0 | libgtk-3-0t64",
         "libnotify4",
         "libnss3",
         "libxss1",
         "libxtst6",
         "xdg-utils",
-        "libatspi2.0-0",
+        "libatspi2.0-0 | libatspi2.0-0t64",
         "libdrm2",
         "libgbm1",
-        "libasound2"
+        "libasound2 | libasound2t64"
       ],
       "compression": "gz"
     },
@@ -72,7 +72,7 @@
   "description": "GameBoostForge by A.R.J: honest game readiness score, heavy processes, read-only game library scan, and reversible boost sessions with exact preview, session timer, audit log, and local reports.",
   "desktopName": "GameBoostForge",
   "devDependencies": {
-    "electron": "^35.0.0",
+    "electron": "45.8.2",
     "electron-builder": "^26.0.0"
   },
   "homepage": "https://github.com/ARJ-CODEX",
@@ -87,5 +87,6 @@
     "test": "node --test tests/*.test.mjs",
     "coverage": "node --experimental-test-coverage --test tests/*.test.mjs"
   },
-  "version": "1.1.6"
+  "version": "1.1.7",
+  "productName": "GameBoostForge"
 }

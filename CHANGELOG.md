@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.7 — December 19, 2026
+
+- Corrupt or invalid crash-recovery journal records now fail closed
+  everywhere: planning/starting refuse, the record is never silently
+  discarded or overwritten, Restore is unavailable for a corrupt record
+  (no false success), and Dismiss remains the explicit way forward.
+- Navigation drawer scrolls vertically at short window heights.
+- Auto-restore retry documentation matches the exponential backoff
+  (30 seconds doubling to 10 minutes).
+- Rollback after a cancelled/failed step no longer re-prompts when the
+  value never changed; kernel threads, the X server, dead processes,
+  and running as root are protected in the close list; library-scan
+  cancellation is reported calmly and progress polling survives the
+  folder dialog.
+
 ## 1.1.6 — December 19, 2026
 
 - Readiness score honesty fixes: mixed CPU governors no longer earn full
@@ -22,7 +37,7 @@
   GNOME, LXQt, MATE, and other desktops.
 - A second app instance can no longer overwrite the audit log.
 - Failed rollback or exit restore now surfaces a persistent recovery record
-  and asks before exiting; recovery restores only changes actually applied,
+  and asks before exiting; recovery restores the recorded intended/applied changes,
   and restore retries skip steps already restored.
 - After-session snapshot is always sampled after restore; library scans never
   descend into /proc, /sys, or /dev; process list keeps heavy/new processes

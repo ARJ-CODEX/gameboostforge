@@ -21,7 +21,7 @@ test('B3/B4/B5/B10/B11/B13 engine recovery and snapshot fixes', () => {
   assert.match(e, /Surface persistent recovery/);
   assert.match(e, /appliedTypes\.includes\('governor'\)/);
   assert.match(e, /no applied changes; nothing to restore/);
-  assert.match(e, /snapshot\(\{ forcePower: true \}\)/);
+  assert.match(e, /snapshot\(\{ forcePower: true, peek: true \}\)/);
   assert.match(e, /restoredSteps\.includes\(s\.display\)/);
   assert.match(read('main.js'), /Restore did not complete/);
 });
@@ -50,9 +50,9 @@ test('B18/B19 export mode and settings assign-on-success', () => {
   assert.match(m, /mode: 0o600/);
   assert.match(m, /assign only on success/);
 });
-test('version 1.1.6 consistent (supersedes 1.1.5)', () => {
-  assert.equal(JSON.parse(read('package.json')).version, '1.1.6');
-  assert.match(read('README.md'), /Version: 1\.1\.6/);
-  assert.match(read('GUIDE.md'), /Version: 1\.1\.6/);
-  assert.match(read('guide.js'), /GameBoostForge 1\.1\.6/);
+test('version 1.1.7 consistent (supersedes 1.1.5)', () => {
+  assert.equal(JSON.parse(read('package.json')).version, '1.1.7');
+  assert.match(read('README.md'), /Version: 1\.1\.7/);
+  assert.match(read('GUIDE.md'), /Version: 1\.1\.7/);
+  assert.match(read('guide.js'), /GameBoostForge 1\.1\.7/);
 });

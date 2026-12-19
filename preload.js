@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('gameBoostForge', {
   settingsSet: s => ipcRenderer.invoke('gbf:settings-set', s),
   libraryPickScan: () => ipcRenderer.invoke('gbf:library-pick-scan'),
   libraryDetect: () => ipcRenderer.invoke('gbf:library-detect'),
+  libraryCancelScan: () => ipcRenderer.invoke('gbf:library-cancel-scan'),
+  libraryScanStatus: () => ipcRenderer.invoke('gbf:library-scan-status'),
   libraryScanDetected: path => ipcRenderer.invoke('gbf:library-scan-detected', { path }),
   recoveryRestore: () => ipcRenderer.invoke('gbf:recovery-restore'),
   recoveryDismiss: () => ipcRenderer.invoke('gbf:recovery-dismiss'),
