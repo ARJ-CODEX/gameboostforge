@@ -1,6 +1,6 @@
 # GameBoostForge — MiniMax re-review request (historical, superseded)
 
-> Historical document for an earlier round; current version is 1.1.7 with later local ping-pong fixes. Kept for the record.
+> Historical document for an earlier round; current version is 1.1.8 with later local ping-pong fixes. Kept for the record.
 
 Owner: A.R.J · Brand: FORGE · Platform: Linux (Ubuntu-style desktops), Electron
 

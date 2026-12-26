@@ -33,7 +33,9 @@
       "icon-192.png",
       "icon-512.png",
       "LICENSE",
-      "GUIDE.md"
+      "GUIDE.md",
+      "arj-home.webp",
+      "arj-donate.webp"
     ],
     "linux": {
       "artifactName": "GameBoostForge-${version}-linux-${arch}.${ext}",
@@ -87,6 +89,6 @@
     "test": "node --test tests/*.test.mjs",
     "coverage": "node --experimental-test-coverage --test tests/*.test.mjs"
   },
-  "version": "1.1.7",
+  "version": "1.1.8",
   "productName": "GameBoostForge"
 }

@@ -61,7 +61,7 @@ test('incomplete recovery record is kept, not cleared as success', async () => {
 });
 
 test('drawer scrolls vertically; recovery Restore hidden when corrupt', () => {
-  assert.match(read('style.css'), /\.drawer\{[^}]*overflow-y:auto/);
+  assert.match(read('style.css'), /\.drawer-scroll\{[^}]*overflow-y:auto/);
   assert.match(read('tools/ui-smoke.js'), /drawer scrolls vertically/);
   const app = read('app.js');
   assert.match(app, /recoveryRestoreBtn'\)\.hidden = recoveryCorrupt/);

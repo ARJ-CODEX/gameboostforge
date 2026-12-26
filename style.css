@@ -331,3 +331,56 @@ body.lock-scroll{overflow:hidden}
 body.boost-active .live,body.boost-active .score-orbit,
 body.boost-active .pill.boost-on,body.boost-active .boost-charge i{
   animation-play-state:paused}
+
+/* A.R.J links: GitHub, apps home, donate */
+.arj-links{display:flex;align-items:center;justify-content:center;gap:14px}
+.arj-links a{width:46px;height:46px;flex:none;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;color:#f6d365;background:linear-gradient(160deg,#23232f,#101016);border:1px solid rgba(232,183,58,.55);box-shadow:0 8px 20px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,240,190,.28);transition:transform .18s cubic-bezier(.22,.9,.28,1),border-color .18s}
+.arj-links a:hover{transform:translateY(-2px) scale(1.04);border-color:#e01e2b}
+.arj-links a:active{transform:scale(.93)}
+.arj-links svg{width:25px;height:25px;fill:currentColor}
+.arj-links img{width:100%;height:100%;object-fit:cover;display:block}
+.drawer .arj-links{margin-top:auto;padding-top:14px}
+.drawer .drawer-foot{margin-top:12px;text-align:center}
+.arj-footer{position:fixed;left:0;right:0;bottom:0;z-index:29;transform:none;width:auto;max-width:none;margin:0;padding:8px 12px max(8px,env(safe-area-inset-bottom,0px));border:none;border-top:1px solid rgba(232,183,58,.35);border-radius:0;background:var(--surface);box-shadow:none;box-sizing:border-box}
+@media(prefers-reduced-motion:reduce){.arj-links a{transition:none}}
+
+.arj-copy{margin:5px 0 0;text-align:center;color:var(--muted);font-size:11px;letter-spacing:.4px}
+
+/* Reserved bottom strip (overlap fix): the shell is exactly one viewport
+   tall, the content scroller (main) ends above the strip, and the pill
+   lives inside the strip. The pill can therefore never cover text,
+   cards or controls at the top, mid-scroll or scroll-end, and nothing
+   in the scroller can cover the pill. Strip height = pill (83px: 46px
+   icons + 8px padding x2 + copy line) + 10px gap + bottom offset. */
+:root{--arj-strip:calc(93px + max(14px, env(safe-area-inset-bottom)))}
+.arj-copy{line-height:14px}
+html,body{height:100%}
+body{height:100dvh;display:flex;flex-direction:column;overflow:hidden;padding-bottom:var(--arj-strip)}
+.topbar{flex:0 0 auto}
+main{flex:1 1 auto;min-height:0;width:100%;overflow-y:auto;overscroll-behavior:contain;padding:20px 18px 28px}
+.toast{bottom:calc(var(--arj-strip) + 10px)}
+/* Decorative sparks pass behind the pill, never over it. */
+#sparkCanvas{z-index:28}
+/* Drawer/modal hide the pill instead of covering it, and the content
+   scroller locks while they are open. */
+body:has(.drawer:not([hidden])) .arj-footer,body:has(.modal-wrap:not([hidden])) .arj-footer{visibility:hidden}
+body:has(.drawer:not([hidden])) main,body:has(.modal-wrap:not([hidden])) main{overflow:hidden}
+/* Drawer: head and footer icons are pinned; the nav list scrolls in the
+   space between them and can never slide under the footer icons. */
+.drawer{overflow:hidden}
+.drawer-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;display:flex;flex-direction:column;gap:6px}
+.drawer-scroll>*{flex:0 0 auto}
+.drawer-footer{flex:0 0 auto;padding-top:12px}
+.drawer .drawer-footer .arj-links{margin-top:0;padding-top:0}
+
+/* Attached bottom bar (2026-12-26, user law: no floating pill). The
+   footer is a full-width bar flush with the bottom edge: panel
+   background, top border only, no radius, no shadow, no margin/gap.
+   --arj-bar is its exact height (8px pad + 46px icons + 5px + 14px
+   copy line + bottom pad incl. safe area + 1px border), and the
+   reserved strip equals it, so the content scroller ends exactly at
+   the bar's top border and nothing can slide under or cover it. */
+:root{--arj-bar:calc(74px + max(8px,env(safe-area-inset-bottom,0px)))}
+.arj-footer .arj-copy{line-height:14px}
+
+:root{--arj-strip:var(--arj-bar)}

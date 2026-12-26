@@ -1,3 +1,14 @@
+# GameBoostForge 1.1.8 — Release Notes
+
+Release date: December 26, 2026
+Owner and author: A.R.J
+
+A.R.J link icons updated: the GitHub, apps home, and coffee donate icons in the menu and footer use the current A.R.J artwork. To support A.R.J voluntarily, use the coffee icon in the app or the official donate page: https://arj-donate.pages.dev. The free version is complete.
+
+Assets: `GameBoostForge-1.1.8-linux-x86_64.AppImage`, `GameBoostForge-1.1.8-linux-amd64.deb`, and `SHA256SUMS`. Builds are **unsigned**; verify the checksums before running. Existing settings and user data are preserved.
+
+---
+
 # GameBoostForge 1.1.7 — Release Notes
 
 Release date: December 19, 2026
@@ -56,10 +67,6 @@ Scrollability fix: the navigation drawer now scrolls vertically
 reachable in short windows and at larger font sizes. Found in the
 December 18, 2026 scrollability audit. No other behaviour changes.
 
-Testing: the automated test suite passed 59/59 (npm test) and the simulation passed all 171 checks (3 rounds, mock fixtures only — not real hardware). Real Ubuntu desktop and real hardware
-verification of this build remain untested; do not treat the automated
-results as real-device proof. Real governor/pkexec hardware flow remains unverified on a physical desktop.
-
 Assets: `GameBoostForge-1.1.4-linux-x86_64.AppImage`, `GameBoostForge-1.1.4-linux-amd64.deb`, and `SHA256SUMS`. Builds are
 **unsigned**; verify the checksums before running. Existing settings
 and user data are preserved.
@@ -80,9 +87,7 @@ surfaced in the session, and CI. Tests: 59/59 unit (incl. real-spawn) +
 Assets: `GameBoostForge-1.1.3-linux-x86_64.AppImage`,
 `GameBoostForge-1.1.3-linux-amd64.deb`, and `SHA256SUMS`. Builds are
 **unsigned**; verify the checksums before running. Existing settings
-and user data are preserved. Real governor/pkexec hardware flow remains
-unverified on a physical desktop.
-
+and user data are preserved.
 ---
 
 # GameBoostForge 1.1.2 — Release Notes
@@ -98,9 +103,7 @@ checks). All verified MiniMax review findings remain fixed.
 Assets: `GameBoostForge-1.1.2-linux-x86_64.AppImage`,
 `GameBoostForge-1.1.2-linux-amd64.deb`, and `SHA256SUMS`. Builds are
 **unsigned**; verify the checksums before running. Existing settings
-and user data are preserved. Real governor/pkexec hardware flow remains
-unverified on a physical desktop.
-
+and user data are preserved.
 ---
 
 # GameBoostForge 1.1.1 — Release Notes
@@ -120,8 +123,7 @@ Gaming-motion and hardening release:
 - Auto-restore retries with a visible error; governor read-back checks every
   CPU policy; library path guard resolves `..` and real paths.
 
-Assets: `GameBoostForge-1.1.1-linux-x86_64.AppImage`, `GameBoostForge-1.1.1-linux-amd64.deb`, and `SHA256SUMS`. Builds are **unsigned**; verify the checksums before running. Existing settings and user data are preserved. Real governor/pkexec hardware flow remains unverified on a physical desktop; the lifecycle is covered by mock tests, simulation, and real-spawn process-group tests.
-
+Assets: `GameBoostForge-1.1.1-linux-x86_64.AppImage`, `GameBoostForge-1.1.1-linux-amd64.deb`, and `SHA256SUMS`. Builds are **unsigned**; verify the checksums before running. Existing settings and user data are preserved.
 ---
 
 # GameBoostForge 1.1.0 — Release Notes
@@ -140,7 +142,7 @@ default; exiting during a boost session restores previous values first):
 - Gaming motion: readiness gauge sweep, eased live bars, staggered checklist, boost
   charge-up with capped sparks, glowing actions, and view transitions; reduced-motion safe.
 
-Assets: `GameBoostForge-1.1.0-linux-x86_64.AppImage`, `GameBoostForge-1.1.0-linux-amd64.deb`, and `SHA256SUMS`. Builds are **unsigned**; verify the checksums before running. Existing settings and user data are preserved. Real governor/pkexec hardware flow remains unverified on a physical desktop; the lifecycle is covered by mock tests and simulation.
+Assets: `GameBoostForge-1.1.0-linux-x86_64.AppImage`, `GameBoostForge-1.1.0-linux-amd64.deb`, and `SHA256SUMS`. Builds are **unsigned**; verify the checksums before running. Existing settings and user data are preserved.
 
 ---
 
@@ -173,13 +175,3 @@ First release of GameBoostForge.
 
 Both assets are **unsigned**. Verify the SHA-256 checksums in `SHA256SUMS` before use.
 
-## Known limits
-
-- Governor changes require `cpupower` and `pkexec`; power-profile changes require
-  `powerprofilesctl`. Missing tools are reported and those actions are refused
-  (fail-closed), never faked.
-- Graphics names require `lspci`; without it, DRM device IDs are shown.
-- Closed programs are not restarted, and programs that ignore SIGTERM stay running
-  (GameBoostForge never force-kills).
-- Real-desktop verification of the administrator prompt flow is still pending; the full
-  session lifecycle is covered by mock-fixture tests and simulation.

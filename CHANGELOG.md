@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.8 — December 26, 2026
+
+- A.R.J link icons updated: the GitHub, apps home (`arj-home.webp`), and
+  coffee donate (`arj-donate.webp`) icons in the menu and footer use the
+  current A.R.J artwork.
+
 ## 1.1.7 — December 19, 2026
 
 - Corrupt or invalid crash-recovery journal records now fail closed

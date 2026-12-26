@@ -1,6 +1,6 @@
 # GameBoostForge Guide
 
-Owner: A.R.J · Brand: FORGE · Version: 1.1.7
+Owner: A.R.J · Brand: FORGE · Version: 1.1.8
 
 This guide is also available inside the app (hamburger menu → Guide).
 
@@ -118,16 +118,17 @@ and the audit log live in the app data folder with owner-only permissions.
 
 ## Platform notes
 
-GameBoostForge 1.1.7 is a Linux desktop app for Ubuntu-style systems, delivered as an
+GameBoostForge 1.1.8 is a Linux desktop app for Ubuntu-style systems, delivered as an
 AppImage and a .deb package. Both are unsigned; verify the SHA256SUMS file that ships with
 the release. Optional tools (lspci, glxinfo, vulkaninfo, cpupower, pkexec,
 powerprofilesctl) are detected when present and are never installed for you.
 
 ## Pro & Sponsor
 
-This release is fully usable. A Pro tier and sponsorship path are planned architecture
-only: there is no checkout and no wallet address yet. Only trust payment details published
-by A.R.J in the project repository.
+This release is fully usable. A Pro tier is planned architecture only: there is no Pro
+checkout yet. To support A.R.J voluntarily, tap the coffee icon in the menu or footer —
+it opens the official donate page (arj-donate.pages.dev). Do not send payment to any
+other address or page claiming to represent GameBoostForge or A.R.J.
 
 ## Closing the app
 

@@ -1,8 +1,8 @@
 # GameBoostForge
 
-FORGE brand. Owner and author: A.R.J. Official GitHub: https://github.com/ARJ-CODEX — repository: https://github.com/ARJ-CODEX/gameboostforge
+FORGE brand. Owner and author: A.R.J. Repository: https://github.com/ARJ-CODEX/gameboostforge
 
-Owner: A.R.J · Brand: FORGE · Version: 1.1.7 · Platform: Linux (Ubuntu-style desktops)
+Owner: A.R.J · Brand: FORGE · Version: 1.1.8 · Platform: Linux (Ubuntu-style desktops)
 
 GameBoostForge measures how ready your computer is for a gaming session and can apply a
 temporary, reversible boost session — with an exact preview before anything changes and
@@ -54,8 +54,10 @@ automatic restore of previous values when the session ends. It works fully offli
   (transform/opacity only; pauses when hidden; fully disabled by Reduce motion).
 - Hamburger navigation with Back, reduced-motion support, large readable type, and a
   complete in-app guide (also in `GUIDE.md`).
-- **Pro & Sponsor**: planned architecture only in this release — no checkout, no wallet
-  address, nothing to pay. The free release is fully usable.
+- **Pro & Sponsor**: Pro is planned architecture only in this release — no Pro checkout
+  yet and nothing to pay for Pro. To support A.R.J voluntarily, use the coffee icon in
+  the app or the official donate page (https://arj-donate.pages.dev). The free release
+  is fully usable.
 
 ## Safety model
 
@@ -74,8 +76,8 @@ automatic restore of previous values when the session ends. It works fully offli
 
 Release assets (unsigned — verify `SHA256SUMS` first):
 
-- `GameBoostForge-1.1.7-linux-x86_64.AppImage` — make executable and run.
-- `GameBoostForge-1.1.7-linux-amd64.deb` — install with your package manager.
+- `GameBoostForge-1.1.8-linux-x86_64.AppImage` — make executable and run.
+- `GameBoostForge-1.1.8-linux-amd64.deb` — install with your package manager.
 
 Optional system tools are detected when present and never installed for you: `lspci`
 (graphics names), `glxinfo` / `vulkaninfo` (presence reporting), `cpupower` + `pkexec`
@@ -101,9 +103,9 @@ Proprietary A.R.J license — see `LICENSE`. Copyright (c) A.R.J. All rights res
 
 ## Download
 
-GameBoostForge 1.1.7 for Linux x86-64 (AppImage and `.deb`, unsigned) is published by
+GameBoostForge 1.1.8 for Linux x86-64 (AppImage and `.deb`, unsigned) is published by
 A.R.J at https://github.com/ARJ-CODEX/gameboostforge/releases — download the
-`GameBoostForge-1.1.7-linux-x86_64.AppImage` or `GameBoostForge-1.1.7-linux-amd64.deb` asset
+`GameBoostForge-1.1.8-linux-x86_64.AppImage` or `GameBoostForge-1.1.8-linux-amd64.deb` asset
 and verify it against the release `SHA256SUMS` file before running.
 
 AppImage note: on Ubuntu 24.04 and newer the AppImage needs FUSE 2

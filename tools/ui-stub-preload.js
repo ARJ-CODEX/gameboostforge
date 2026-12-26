@@ -141,5 +141,4 @@ contextBridge.exposeInMainWorld('gameBoostForge', {
   sessionStatus: async () => session,
   audit: async () => auditEntries,
   exportReport: async () => ({ ok: true, filePath: '/tmp/gameboostforge-report.txt' }),
-  openGithub: async () => {},
 });

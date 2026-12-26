@@ -191,7 +191,14 @@ function createWindow() {
   session.defaultSession.setPermissionCheckHandler(() => false);
   win.removeMenu();
   win.loadFile(path.join(__dirname, 'index.html'));
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // Only the three official A.R.J links may open externally; every other
+  // window-open request is denied and navigation stays locked to the app.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (['https://github.com/ARJ-CODEX', 'https://arj-apps.pages.dev',
+         'https://arj-donate.pages.dev'].includes(url))
+      Promise.resolve(shell.openExternal(url)).catch(() => {});
+    return { action: 'deny' };
+  });
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.on('closed', () => { win = null; });
   installCloseGuard(win);
@@ -270,7 +277,6 @@ else {
       engine.logAudit('export', `Report exported (${kind})`, path.basename(filePath));
       return { ok: true, filePath };
     }));
-    ipcMain.handle('gbf:open-github', guard(() => shell.openExternal('https://github.com/ARJ-CODEX')));
     createWindow();
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });

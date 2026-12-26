@@ -201,11 +201,13 @@ app.whenReady().then(async () => {
   check('drawer opens', await js(`!document.querySelector('#drawer').hidden`));
   win.setSize(380, 420); await sleep(280);
   check('drawer scrolls vertically and last item is reachable at short height',
-    await js(`(() => { const d = document.querySelector('#drawer');
+    await js(`(() => { const d = document.querySelector('.drawer-scroll');
       const cs = getComputedStyle(d);
       d.scrollTop = d.scrollHeight;
       const foot = document.querySelector('.drawer-foot').getBoundingClientRect();
+      const last = d.lastElementChild.getBoundingClientRect();
       return cs.overflowY === 'auto' && d.scrollHeight > d.clientHeight &&
+        last.bottom <= d.getBoundingClientRect().bottom + 1 &&
         foot.bottom <= innerHeight + 1 && foot.top >= -1; })()`));
   win.setSize(380, 800); await sleep(280);
   await js(`document.querySelector('#drawerClose').click()`);

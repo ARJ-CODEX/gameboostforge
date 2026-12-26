@@ -20,5 +20,4 @@ contextBridge.exposeInMainWorld('gameBoostForge', {
   sessionStatus: () => ipcRenderer.invoke('gbf:session-status'),
   audit: () => ipcRenderer.invoke('gbf:audit'),
   exportReport: kind => ipcRenderer.invoke('gbf:export', { kind }),
-  openGithub: () => ipcRenderer.invoke('gbf:open-github'),
 });

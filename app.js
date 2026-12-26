@@ -727,7 +727,6 @@ async function exportReport(kind) {
 }
 $('exportText').addEventListener('click', () => exportReport('text'));
 $('exportJson').addEventListener('click', () => exportReport('json'));
-$('githubBtn').addEventListener('click', () => api.openGithub());
 
 /* ---------- Guide, settings, sampling loop ---------- */
 $('guideBody').innerHTML = (window.GAMEBOOSTFORGE_GUIDE || []).map(([title, body]) =>

@@ -77,10 +77,10 @@ test('F3 unknown CPU clock earns no clock points', () => {
   assert.match(component(unknown, 'cpu').detail, /clock not reported/);
 });
 
-test('version 1.1.7 consistent', () => {
-  assert.equal(JSON.parse(read('package.json')).version, '1.1.7');
-  assert.match(read('README.md'), /Version: 1\.1\.7/);
-  assert.match(read('GUIDE.md'), /Version: 1\.1\.7/);
-  assert.match(read('guide.js'), /GameBoostForge 1\.1\.7/);
+test('version 1.1.8 consistent', () => {
+  assert.equal(JSON.parse(read('package.json')).version, '1.1.8');
+  assert.match(read('README.md'), /Version: 1\.1\.8/);
+  assert.match(read('GUIDE.md'), /Version: 1\.1\.8/);
+  assert.match(read('guide.js'), /GameBoostForge 1\.1\.8/);
   assert.match(read('CHANGELOG.md'), /## 1\.1\.7/);
 });
