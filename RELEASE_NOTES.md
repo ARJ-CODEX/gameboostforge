@@ -1,3 +1,14 @@
+# GameBoostForge 1.1.9 — Release Notes
+
+Release date: December 27, 2026
+Owner and author: A.R.J
+
+Interface cleanup: the redundant author label was removed from the app interface. The © A.R.J line and the GitHub, apps home, and coffee donate icons remain in place. To support A.R.J voluntarily, use the coffee icon in the app or the official donate page: https://arj-donate.pages.dev. The free version is complete.
+
+Assets: `GameBoostForge-1.1.9-linux-x86_64.AppImage`, `GameBoostForge-1.1.9-linux-amd64.deb`, and `SHA256SUMS`. Builds are **unsigned**; verify the checksums before running. Existing settings and user data are preserved.
+
+---
+
 # GameBoostForge 1.1.8 — Release Notes
 
 Release date: December 26, 2026
@@ -6,6 +17,7 @@ Owner and author: A.R.J
 A.R.J link icons updated: the GitHub, apps home, and coffee donate icons in the menu and footer use the current A.R.J artwork. To support A.R.J voluntarily, use the coffee icon in the app or the official donate page: https://arj-donate.pages.dev. The free version is complete.
 
 Assets: `GameBoostForge-1.1.8-linux-x86_64.AppImage`, `GameBoostForge-1.1.8-linux-amd64.deb`, and `SHA256SUMS`. Builds are **unsigned**; verify the checksums before running. Existing settings and user data are preserved.
+
 
 ---
 

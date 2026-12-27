@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.9 — December 27, 2026
+
+- Interface cleanup: the redundant author label was removed from the app interface. The © A.R.J line and the GitHub, apps home, and coffee donate icons remain in place.
+
 ## 1.1.8 — December 26, 2026
 
 - A.R.J link icons updated: the GitHub, apps home (`arj-home.webp`), and
